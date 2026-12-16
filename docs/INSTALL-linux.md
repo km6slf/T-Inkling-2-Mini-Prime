@@ -27,7 +27,15 @@ their architectures, for example `-DCMAKE_CUDA_ARCHITECTURES="75;86;89;120"`.
 
 ## 3. Get the model
 
-The model will be on Hugging Face (link to follow). You need two files:
+Download both files from [Hugging Face](https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime):
+
+```bash
+pip install -U huggingface_hub
+hf download km6slf/T-Inkling-2-Mini-Prime --local-dir models
+cd models && sha256sum -c SHA256SUMS
+```
+
+The files are:
 
 - `T-Inkling-2-Mini-Prime.gguf` (8.0 GB)
 - `mmproj-Inkling-2-Mini-Q8_0.gguf` (346 MB, optional, for images)

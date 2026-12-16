@@ -15,9 +15,9 @@ It combines two Apache-2.0 releases:
 **LoopCD**, a decoding option of the model's loop layers, is turned on by default in the release file.
 Vision works with the Inkling 2 Mini image adapter.
 
-> **Status (16 Dec 2026):** we have released the benchmarks, documentation, Docker setup and run scripts. The model file
-> will go on Hugging Face next. An easy launcher is planned; see the [roadmap](docs/ROADMAP.md). We tested on Linux with
-> NVIDIA GPUs. The Windows steps follow the same build but have not been tested yet.
+> **Download:** [huggingface.co/km6slf/T-Inkling-2-Mini-Prime](https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime). It has the model (8.0 GB, LoopCD on by default), the image
+> adapter and checksums. We tested on Linux with NVIDIA GPUs; the Windows steps have not been tested yet. An easy
+> launcher is planned; see the [roadmap](docs/ROADMAP.md).
 
 ## Results
 

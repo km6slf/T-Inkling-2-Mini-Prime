@@ -1,8 +1,8 @@
 # Roadmap
 
-## 1. Hugging Face release (next)
+## 1. Hugging Face release (done, 16 Dec 2026)
 
-- The GGUF with LoopCD turned on by default in its metadata, the image adapter, a model card and checksums.
+- https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime: the GGUF with LoopCD on by default, the image adapter, a model card and checksums.
 
 ## 2. Launcher
 
