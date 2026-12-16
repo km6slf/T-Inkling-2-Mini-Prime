@@ -46,3 +46,10 @@ Set these as environment variables (`-e NAME=value`):
 | `EXTRA_ARGS` | (none) | extra llama-server flags, e.g. the RAM split from [MEMORY.md](MEMORY.md) |
 
 Any arguments after the image name are also passed to llama-server.
+
+If the model doesn't fit in VRAM, add `--no-op-offload` to `EXTRA_ARGS` along with the split from
+[MEMORY.md](MEMORY.md). Otherwise llama.cpp stages weights back onto the GPU while it reads your prompt.
+
+**Tested (16 Dec 2026):** the image builds from scratch in about 50 minutes for all six GPU architectures, at 6.4 GB.
+It serves the model, image adapter and alias correctly. So far we've run it with the weights in system RAM, because
+our GPUs were busy; a full-GPU run in Docker is still to do.
