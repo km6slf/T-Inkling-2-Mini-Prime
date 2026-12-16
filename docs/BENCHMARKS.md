@@ -10,7 +10,8 @@ December 2026.
 - **Output cap:** 32,768 tokens per answer (65,536 for the 64K rows).
 - **Server:** `llama-server`, 4 slots × 48K context, q8_0 KV cache, flash attention, one GPU per model. Prime was split
   over two GPUs.
-- **LoopCD:** `--override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3`.
+- **LoopCD:** logits mode, weight 0.3. This is built into the release GGUF; we passed it as `--override-kv` during the runs.
+- **Harness:** EvalScope 1.15.1, [bench/run_eval.py](../bench/run_eval.py). Commands are in [HARNESSES.md](HARNESSES.md#6-benchmark-harness-reproducing-our-scores).
 - **One sample per question.** A difference of a few points is within noise.
 
 | Benchmark | Questions | Notes |

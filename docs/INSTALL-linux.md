@@ -42,9 +42,8 @@ Or run it by hand:
 
 ```bash
 ./build/bin/llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf \
-  --override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3 \
   -ngl 99 -fa on -c 32768 -np 1 -ctk q8_0 -ctv q8_0 --jinja \
-  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --host 127.0.0.1 --port 8080
+  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime --host 127.0.0.1 --port 8080
 ```
 
 Then open http://127.0.0.1:8080.

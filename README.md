@@ -12,7 +12,7 @@ It combines two Apache-2.0 releases:
   Inkling 2 Mini. We merged the attention part of Prime's LoRA into the ternary model (see
   [How it was built](docs/HOW-IT-WAS-BUILT.md)).
 
-Run it with **LoopCD** turned on. LoopCD is a decoding option of the model's loop layers and is built into the runner.
+**LoopCD**, a decoding option of the model's loop layers, is turned on by default in the release file.
 Vision works with the Inkling 2 Mini image adapter.
 
 > **Status (16 Dec 2026):** we have released the benchmarks, documentation, Docker setup and run scripts. The model file
@@ -69,23 +69,44 @@ Once the fork is built, run it like this:
 
 ```bash
 llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf \
-  --override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3 \
   -ngl 99 -fa on -c 32768 -np 1 -ctk q8_0 -ctv q8_0 --jinja \
-  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0
+  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime
 ```
 
 Then open `http://127.0.0.1:8080` for the chat page. Other apps can use the OpenAI-compatible API at
 `http://127.0.0.1:8080/v1`.
 
-- **Pass both LoopCD settings in one `--override-kv` flag**, separated by a comma. If you repeat the flag, only the last
-  one counts and LoopCD stays off.
+- **LoopCD is on by default** in the release GGUF. To turn it off, which is faster but scores lower, add
+  `--override-kv inkling2_loop.loopcd.mode=str:off`.
 - **For hard reasoning, allow long answers.** Use a 64K context (`-c 65536`) and a large `max_tokens`.
 
-## Using it with agents and apps
+## Launching harnesses
 
-The server speaks the OpenAI chat API, including tool calls (`--jinja`). Point OpenCode, Hermes Agent, OpenClaw, Open
-WebUI or Continue at `http://127.0.0.1:8080/v1` and use any model name. Agent system prompts are large, so use at least
-a 64K context. The planned launcher will write these settings for you ([roadmap](docs/ROADMAP.md)).
+Full details, including config files for each tool, are in [docs/HARNESSES.md](docs/HARNESSES.md).
+
+**Agent harnesses.** Start the server with a 64K context, because agent prompts are large:
+
+```bash
+llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf -ngl 99 -fa on \
+  -c 65536 -np 1 -ctk q8_0 -ctv q8_0 --jinja --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 \
+  --alias t-inkling-2-mini-prime --port 8080
+```
+
+| Harness | Setup | Launch |
+|---|---|---|
+| **OpenCode** (tested with 1.19.6) | `provider.tinkling` in `~/.config/opencode/opencode.json`, with `npm` set to `@ai-sdk/openai-compatible` and `baseURL` set to `http://127.0.0.1:8080/v1` | `opencode -m tinkling/t-inkling-2-mini-prime` |
+| **Hermes Agent** | `hermes model`, then choose "Custom endpoint" and enter the URL and model `t-inkling-2-mini-prime` | `hermes chat` |
+| **OpenClaw** | custom provider in `~/.openclaw/openclaw.json` with `api` set to `openai-completions`, or `openclaw onboard` with `--custom-*` flags | restart the Gateway, then use `tinkling/t-inkling-2-mini-prime` |
+| **Open WebUI, Continue, others** | OpenAI-compatible API at `http://127.0.0.1:8080/v1` | |
+
+`--jinja` is required for tool calls. Ollama cannot load this model; point Ollama-based apps at the OpenAI endpoint
+instead.
+
+**Benchmark harness.** We used EvalScope 1.15.1 with [bench/run_eval.py](bench/run_eval.py). The server ran 4 slots ×
+48K context with q8_0 KV and these sampling settings: temperature 0.6, top-p 1.0, 32K output cap, seed 20261214. The
+exact commands are in [docs/HARNESSES.md](docs/HARNESSES.md#6-benchmark-harness-reproducing-our-scores).
+
+An all-in-one launcher with `launch` and `connect` commands is planned ([roadmap](docs/ROADMAP.md)).
 
 ## Credits and licence
 

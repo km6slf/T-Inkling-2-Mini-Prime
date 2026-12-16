@@ -8,8 +8,8 @@ MODEL=${MODEL:-/models/T-Inkling-2-Mini-Prime.gguf}
 MMPROJ=${MMPROJ:-/models/mmproj-Inkling-2-Mini-Q8_0.gguf}
 [ -f "$MODEL" ] || { echo "Model not found: $MODEL (mount your model folder at /models)"; exit 1; }
 ARGS=(-m "$MODEL" -ngl 99 -fa on -c "${CTX:-32768}" -np "${SLOTS:-1}" -ctk q8_0 -ctv q8_0 --jinja
-      --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --host 0.0.0.0 --port 8080)
-[ "${LOOPCD:-on}" = on ] && ARGS+=(--override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3)
+      --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime --host 0.0.0.0 --port 8080)
+[ "${LOOPCD:-on}" = off ] && ARGS+=(--override-kv inkling2_loop.loopcd.mode=str:off)   # LoopCD is on in the release GGUF
 [ "$MMPROJ" != none ] && [ -f "$MMPROJ" ] && ARGS+=(--mmproj "$MMPROJ")
 [ -n "$API_KEY" ] && ARGS+=(--api-key "$API_KEY")
 exec llama-server "${ARGS[@]}" ${EXTRA_ARGS} "$@"
