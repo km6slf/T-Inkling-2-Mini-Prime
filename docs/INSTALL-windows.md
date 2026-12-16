@@ -1,0 +1,36 @@
+# Windows install (NVIDIA)
+
+> These steps follow the fork's standard CMake build but **have not been tested on Windows yet**. Please open an issue
+> if something fails. The Docker route (option B) uses the same Linux build we tested.
+
+## Option A: native build
+
+1. Install:
+   - [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with
+     C++" workload;
+   - [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads), 12.8 or newer for RTX 50-series;
+   - [Git](https://git-scm.com/download/win);
+   - [CMake](https://cmake.org/download/) 3.21+.
+2. Open the **x64 Native Tools Command Prompt for VS 2022** and build:
+
+```bat
+git clone --branch inkling-v1.1-93375f4 --depth 1 https://github.com/TernaryNet/llama.cpp tinkling-llama.cpp
+cd tinkling-llama.cpp
+cmake -S . -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native
+cmake --build build --config Release --target llama-server
+```
+
+3. Download the model files (see the README), then run in PowerShell:
+
+```powershell
+scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf
+```
+
+4. Open http://127.0.0.1:8080.
+
+## Option B: WSL2 + Docker
+
+1. Install a current NVIDIA Windows driver and
+   [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL2 backend. GPU support
+   is built into WSL2 with recent drivers.
+2. Follow [DOCKER.md](DOCKER.md) from a WSL2 shell or PowerShell.

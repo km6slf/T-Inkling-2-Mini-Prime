@@ -1,0 +1,37 @@
+# Roadmap
+
+## 1. Hugging Face release (next)
+
+- The GGUF with LoopCD turned on by default in its metadata, the image adapter, a model card and checksums.
+
+## 2. Launcher
+
+One command that does the setup for you.
+
+**`launch`**
+- **Detects your hardware:** GPUs with free VRAM, system RAM and CPU. It picks the matching runner build (CUDA, Metal
+  or CPU).
+- **Asks one question at a time, each with a matching flag:** context length, image support on or off, and whether to
+  listen on this machine only or on the network (with a key).
+  - Context options are 8K, 32K, 64K or 128K. For each one it shows the VRAM, RAM and estimated speed on your hardware,
+    with a recommended default.
+- **Places the model:**
+  1. on one GPU if it fits, choosing the fastest card that fits;
+  2. split across GPUs only if no single card fits;
+  3. as a last resort, expert layers in system RAM, non-loop layers first.
+- **Starts the server:** tested settings, LoopCD on. It opens the chat page and prints the API address.
+- **Remembers your choices:** `--reconfigure` changes them.
+- **First run:** it downloads and checks the model files.
+
+**`connect openclaw | hermes | opencode`**
+- **Prints the settings** each tool needs to use the local model: address, model name, context and vision.
+- **`--write`** adds them to the tool's config and keeps a backup. **`--start`** starts the tool. It also works with
+  a server on another machine.
+- **Warns** if the server's context is below 64K, since agent prompts are large.
+
+**Prebuilt runners** come from GitHub Actions builds of the fork for Linux CUDA, Windows CUDA, macOS Metal and CPU.
+
+## 3. Model
+
+- Agent benchmarks (BFCL v4, tau2-bench) on this build.
+- Distilled expert scales: the same format and speed, aiming to close the remaining GPQA gap.

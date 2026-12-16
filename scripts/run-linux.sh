@@ -1,0 +1,16 @@
+#!/bin/bash
+# Run T-Inkling 2 Mini Prime with the tested settings.
+# usage: scripts/run-linux.sh MODEL.gguf [CONTEXT] [extra llama-server args...]
+# env: LLAMA_SERVER (path to the fork's llama-server; default ./build/bin/llama-server or llama-server on PATH),
+#      MMPROJ (image adapter; default: mmproj-Inkling-2-Mini-Q8_0.gguf next to the model, if present), PORT (8080)
+set -e
+MODEL=${1:?usage: run-linux.sh MODEL.gguf [CONTEXT] [extra args]}; CTX=${2:-32768}; shift; [ $# -gt 0 ] && shift
+SERVER=${LLAMA_SERVER:-$( [ -x ./build/bin/llama-server ] && echo ./build/bin/llama-server || command -v llama-server )}
+[ -x "$SERVER" ] || { echo "llama-server from the TernaryNet fork not found; set LLAMA_SERVER"; exit 1; }
+MMPROJ=${MMPROJ:-$(dirname "$MODEL")/mmproj-Inkling-2-Mini-Q8_0.gguf}
+ARGS=(-m "$MODEL" --override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3
+      -ngl 99 -fa on -c "$CTX" -np 1 -ctk q8_0 -ctv q8_0 --jinja
+      --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --host 127.0.0.1 --port "${PORT:-8080}")
+[ -f "$MMPROJ" ] && ARGS+=(--mmproj "$MMPROJ")
+echo "Chat page: http://127.0.0.1:${PORT:-8080}   API: http://127.0.0.1:${PORT:-8080}/v1"
+exec "$SERVER" "${ARGS[@]}" "$@"

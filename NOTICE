@@ -1,0 +1,12 @@
+T-Inkling 2 Mini Prime
+This repository: documentation, scripts and benchmark data, licensed under the Apache License 2.0.
+
+The model it describes is a modified version of these works, all under the Apache License 2.0:
+- Inkling 2 Mini, Copyright Thinking Machines Lab, Inc. Use of the model is subject to Thinking Machines Lab's
+  Model Acceptable Use Policy: https://thinkingmachines.ai/model-acceptable-use-policy/
+- T-Inkling2-Mini (ternary weights) and the TernaryNet llama.cpp fork, by TernaryNet
+- Inkling 2 Mini Prime (LoRA adapter), by nokeep
+Modifications: the attention part of the Prime LoRA was merged into T-Inkling2-Mini's attention weights (stored as
+Q8_0). The image adapter is the unmodified Inkling 2 Mini mmproj (Q8_0).
+
+llama.cpp is Copyright the ggml authors, MIT License.

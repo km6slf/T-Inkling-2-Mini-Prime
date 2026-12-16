@@ -1,0 +1,100 @@
+# T-Inkling 2 Mini Prime
+
+A ternary build of **Inkling 2 Mini Prime** that fits on one consumer GPU. It is an **8.0 GB** GGUF that runs at about
+**89 tokens/s on a single RTX 5060 Ti 16 GB**. On our benchmark set it matches Prime (17.8 GB as Q4_K_M) on four of
+five tests.
+
+It combines two Apache-2.0 releases:
+
+- **[T-Inkling2-Mini](https://huggingface.co/TernaryNet/T-Inkling2-Mini-GGUF)** by TernaryNet: Inkling 2 Mini with its
+  expert weights stored as dense ternary (T3_1) and 5-level (P5_1) values.
+- **[Inkling 2 Mini Prime](https://huggingface.co/nokeepai/Inkling-2-Mini-Prime)** by nokeep: a LoRA fine-tune of
+  Inkling 2 Mini. We merged the attention part of Prime's LoRA into the ternary model (see
+  [How it was built](docs/HOW-IT-WAS-BUILT.md)).
+
+Run it with **LoopCD** turned on. LoopCD is a decoding option of the model's loop layers and is built into the runner.
+Vision works with the Inkling 2 Mini image adapter.
+
+> **Status (16 Dec 2026):** we have released the benchmarks, documentation, Docker setup and run scripts. The model file
+> will go on Hugging Face next. An easy launcher is planned; see the [roadmap](docs/ROADMAP.md). We tested on Linux with
+> NVIDIA GPUs. The Windows steps follow the same build but have not been tested yet.
+
+## Results
+
+We ran the same harness, settings, questions and seed for each model. Settings: temperature 0.6, top-p 1.0, 32K output
+cap, one sample per question.
+
+| Model | Size | GPQA Diamond | MMLU-Pro | IFEval | AIME 2026 | LiveCodeBench v6 |
+|---|---|---|---|---|---|---|
+| Inkling 2 Mini Prime (Q4_K_M) | 17.8 GB | 84.0 | 80.0 | 90.0 | 86.7 | 76.0 |
+| **T-Inkling 2 Mini Prime + LoopCD** | **8.0 GB** | **80.0** | **81.0** | **90.0** | **86.7** | **76.0** |
+| T-Inkling 2 Mini Prime, LoopCD off | 8.0 GB | 75.0 | 75.7 | – | – | – |
+| T-Inkling 2 Mini Prime + LoopCD, 64K cap | 8.0 GB | 85.0 | 77.1 | – | – | – |
+
+- **Sample sizes are small.** GPQA uses 100 questions, MMLU-Pro 210, IFEval 270, AIME 30 and LCB 50. Each score is
+  uncertain by about ±3-8 points, so read "matches" as "within noise".
+- **The 64K cap** helps GPQA, where the ternary model reasons longer than Prime. It did not help MMLU-Pro.
+- **Agentic and tool-calling benchmarks** (BFCL, tau2) have not been run on this build yet. Prime's were.
+
+The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+## Speed and memory
+
+Measured with one request at a time, q8_0 KV cache and LoopCD on.
+
+| Setup | VRAM | Decode |
+|---|---|---|
+| Whole model on GPU, 8K context | 7.9 GB | ~89 tok/s |
+| Whole model on GPU, 32K context | 8.7 GB | 89 tok/s (RTX 5060 Ti 16 GB); 89-92 tok/s (RTX 4070 12 GB) |
+| Whole model on GPU, 64K context | 9.6 GB | ~89 tok/s |
+| Loop layers on GPU, other experts in system RAM, 32K | 5.7 GB (+3 GB RAM) | 20 tok/s |
+| All experts in system RAM, 32K | 2.5 GB (+6.5 GB RAM) | 8.7 tok/s |
+
+Context is cheap: each extra 1K tokens adds about 30 MB. Only 4 of the 24 layers keep the full context; the rest use a
+1,024-token window. The image adapter adds about 0.35 GB. See [docs/MEMORY.md](docs/MEMORY.md) for how to split the
+model when it does not fit on one GPU.
+
+## Quick start
+
+The model needs **TernaryNet's llama.cpp fork**
+([TernaryNet/llama.cpp](https://github.com/TernaryNet/llama.cpp), tag `inkling-v1.1-93375f4`). Stock llama.cpp,
+Ollama and LM Studio cannot load its ternary weight types. The fork has kernels for NVIDIA (CUDA), Apple (Metal) and
+CPU. It has none for Vulkan or Intel GPUs.
+
+- **Linux:** [docs/INSTALL-linux.md](docs/INSTALL-linux.md)
+- **Windows:** [docs/INSTALL-windows.md](docs/INSTALL-windows.md) (native build, or WSL2 + Docker)
+- **Docker** (Linux, or Windows with WSL2): [docs/DOCKER.md](docs/DOCKER.md)
+
+Once the fork is built, run it like this:
+
+```bash
+llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf \
+  --override-kv inkling2_loop.loopcd.mode=str:logits,inkling2_loop.loopcd.w=float:0.3 \
+  -ngl 99 -fa on -c 32768 -np 1 -ctk q8_0 -ctv q8_0 --jinja \
+  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0
+```
+
+Then open `http://127.0.0.1:8080` for the chat page. Other apps can use the OpenAI-compatible API at
+`http://127.0.0.1:8080/v1`.
+
+- **Pass both LoopCD settings in one `--override-kv` flag**, separated by a comma. If you repeat the flag, only the last
+  one counts and LoopCD stays off.
+- **For hard reasoning, allow long answers.** Use a 64K context (`-c 65536`) and a large `max_tokens`.
+
+## Using it with agents and apps
+
+The server speaks the OpenAI chat API, including tool calls (`--jinja`). Point OpenCode, Hermes Agent, OpenClaw, Open
+WebUI or Continue at `http://127.0.0.1:8080/v1` and use any model name. Agent system prompts are large, so use at least
+a 64K context. The planned launcher will write these settings for you ([roadmap](docs/ROADMAP.md)).
+
+## Credits and licence
+
+- **Inkling 2 Mini** by Thinking Machines Lab, Apache-2.0. Use is subject to Thinking Machines Lab's
+  [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/).
+- **T-Inkling2-Mini** ternary weights and the llama.cpp fork by TernaryNet, Apache-2.0 (llama.cpp itself is MIT).
+- **Inkling 2 Mini Prime** LoRA by nokeep, Apache-2.0.
+- This repository's documents, scripts and benchmark data are under Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
+  The model is a modified version of the works above: we merged weights and changed storage formats.
+
+This is an independent community build. It is not affiliated with or endorsed by Thinking Machines Lab, TernaryNet or
+nokeep.

@@ -1,0 +1,48 @@
+# Docker (NVIDIA)
+
+Works on Linux, and on Windows through Docker Desktop with WSL2. You need the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+on Linux; Docker Desktop on Windows includes GPU support.
+
+## Build the image
+
+This compiles the fork for GPUs from the GTX 16 / RTX 20 series up to the RTX 50 series. It takes 20-60 minutes.
+
+```bash
+git clone https://github.com/km6slf/T-Inkling-2-Mini-Prime && cd T-Inkling-2-Mini-Prime
+docker build -t t-inkling-2-mini-prime -f docker/Dockerfile .
+```
+
+To build for your GPU only, which is faster, add `--build-arg CUDA_ARCHS=89` (RTX 40) or `=120` (RTX 50), and so on.
+
+## Run
+
+Put `T-Inkling-2-Mini-Prime.gguf` (and optionally `mmproj-Inkling-2-Mini-Q8_0.gguf`) in a folder, then:
+
+```bash
+docker run --gpus device=0 -p 127.0.0.1:8080:8080 -v /path/to/models:/models:ro t-inkling-2-mini-prime
+```
+
+Or use Compose:
+
+```bash
+MODELS_DIR=/path/to/models docker compose -f docker/compose.yaml up -d
+```
+
+Open http://127.0.0.1:8080.
+
+## Settings
+
+Set these as environment variables (`-e NAME=value`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTX` | 32768 | context length in tokens (64K: `65536`) |
+| `SLOTS` | 1 | parallel requests (context is shared between them) |
+| `LOOPCD` | on | `off` to disable LoopCD (faster, lower scores) |
+| `MODEL` | /models/T-Inkling-2-Mini-Prime.gguf | model path inside the container |
+| `MMPROJ` | /models/mmproj-Inkling-2-Mini-Q8_0.gguf | image adapter, used if present; `none` to disable |
+| `API_KEY` | (none) | require this key; set it if you expose the port on your network |
+| `EXTRA_ARGS` | (none) | extra llama-server flags, e.g. the RAM split from [MEMORY.md](MEMORY.md) |
+
+Any arguments after the image name are also passed to llama-server.

@@ -1,0 +1,22 @@
+services:
+  t-inkling:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: t-inkling-2-mini-prime
+    ports:
+      - "127.0.0.1:8080:8080"     # use "8080:8080" plus API_KEY for LAN access
+    volumes:
+      - ${MODELS_DIR:-./models}:/models:ro
+    environment:
+      - CTX=32768
+      - LOOPCD=on
+      # - API_KEY=change-me
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]      # one GPU; list more only if the model does not fit on one
+              capabilities: [gpu]
+    restart: unless-stopped
