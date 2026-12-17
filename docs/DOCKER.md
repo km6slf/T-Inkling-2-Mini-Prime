@@ -51,5 +51,5 @@ If the model doesn't fit in VRAM, add `--no-op-offload` to `EXTRA_ARGS` along wi
 [MEMORY.md](MEMORY.md). Otherwise llama.cpp stages weights back onto the GPU while it reads your prompt.
 
 **Tested (16 Dec 2026):** the image builds from scratch in about 50 minutes for all six GPU architectures, at 6.4 GB.
-It serves the model, image adapter and alias correctly. So far we've run it with the weights in system RAM, because
-our GPUs were busy; a full-GPU run in Docker is still to do.
+It serves the model, image adapter and alias correctly, both with the weights in system RAM and fully on one GPU.
+On an RTX 5060 Ti 16 GB with `CTX=32768` and the image adapter, it used 9.8 GB of VRAM and decoded at about 76 tokens/s.
