@@ -24,11 +24,12 @@ It combines two Apache-2.0 releases:
 - v1.0 is still available: on Hugging Face, choose the `v1.0` tag.
 
 **LoopCD**, a decoding option of the model's loop layers, is turned on by default in the release file.
-Vision works with the Inkling 2 Mini image adapter.
+Vision works with the Inkling 2 Mini image adapter: it answered all 15 questions of our small check with charts,
+printed text and shapes ([vision check](docs/BENCHMARKS.md#vision-check)).
 
 > **Download:** [huggingface.co/km6slf/T-Inkling-2-Mini-Prime](https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime). It has the model (v1.1, 8.0 GB, LoopCD on by default), the image
-> adapter and checksums. We tested on Linux with NVIDIA GPUs; the Windows steps have not been tested yet. An easy
-> launcher is planned; see the [roadmap](docs/ROADMAP.md).
+> adapter and checksums. We tested on Linux with NVIDIA GPUs; the Windows steps have not been tested yet. The
+> [launcher](#quick-start-with-the-launcher) downloads everything and starts the server with one command.
 
 ## Results
 
@@ -102,6 +103,8 @@ speculative decoding. The `RAM_EXPERTS` rows use v1.1 with the run script's defa
 | 5 expert layers in system RAM (`RAM_EXPERTS=5`), 32K | 8.2 GiB | 38 tok/s |
 | 12 non-loop expert layers in RAM (`RAM_EXPERTS=12`), 32K | 6.5 GiB (+3 GB RAM) | 20 tok/s |
 | All experts in system RAM (`RAM_EXPERTS=24`), 32K | 3.4 GiB (+6.5 GB RAM) | 8 tok/s |
+| Whole model on GPU, 128K context, full (v1.1, launcher settings) | 14.9 GiB peak | 54 tok/s with 120K tokens in context |
+| CPU only, 8 threads, 8K context (v1.1) | none | 4.2 tok/s on a busy Ryzen 9 9950X |
 
 **n-gram speculative decoding** guesses the next tokens from text already in the context, and the model checks every
 guess, so the output is the same as normal decoding. It needs no extra file and almost no memory. Measured on an RTX
@@ -115,16 +118,61 @@ guess, so the output is the same as normal decoding. It needs no extra file and 
 | 2 | 0 | 134.0 | 171.9 | +28% |
 
 On very repetitive output, such as an agent rewriting a file, a single request reached 460 tokens/s. The Docker image
-and run scripts turn it on by default (`SPEC=off` or `-Spec off` turns it off). The DSpark draft model that comes with
+and run scripts turn it on by default (`SPEC=off` or `-Spec off` turns it off). With 4 or 8 requests at once it still
+adds 10-13% at temperature 0, but at temperature 0.6 it gains nothing and can cost up to 7%
+([details](docs/BENCHMARKS.md#n-gram-decoding-with-4-and-8-requests-at-once)). The DSpark draft model that comes with
 Inkling was slower on this build and is not used.
 
-Context is cheap: each extra 1K tokens adds about 30 MB. Only 4 of the 24 layers keep the full context; the rest use a
-1,024-token window. The image adapter adds about 0.35 GB. **Smaller GPUs:** the run scripts and Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert
-layers in system RAM. The rows above were measured on an RTX 4070 with the run script; the full table is in
-[docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts). See also [docs/MEMORY.md](docs/MEMORY.md) for how to split the
-model when it does not fit on one GPU.
+Context is cheap: only 4 of the 24 layers keep the full context; the rest use a 1,024-token window. With the default
+batch size each extra 1K tokens adds about 50 MB of VRAM (KV cache and compute buffer). The full 128K context works: in
+our test the model found three facts hidden in a 120K-token prompt, which it read in about 2 minutes ([long-context
+results](docs/BENCHMARKS.md#long-context)). The image adapter adds about 0.4 GiB. **Smaller GPUs:** the run scripts and
+Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert layers in system RAM. The rows above were
+measured on an RTX 4070 with the run script; the full table is in
+[docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts). See also [docs/MEMORY.md](docs/MEMORY.md) for how to split
+the model when it does not fit on one GPU.
 
-## Quick start
+## Quick start with the launcher
+
+[`tinkling.py`](tinkling.py) is one Python file (3.9 or newer, no packages to install), written for Linux, Windows and
+macOS.
+
+```bash
+python tinkling.py launch
+```
+
+- **It checks your hardware:** NVIDIA GPUs and their free VRAM, system RAM and CPU.
+- **It asks three questions, one at a time:** context length, image support, and whether other machines may connect.
+  For each context size (8K, 32K, 64K, 128K) it shows the VRAM, RAM and speed to expect on your machine, from our
+  measurements, and recommends one. Every question has a flag (`--context 64k --vision on --listen local`), and
+  `--yes` takes the defaults.
+- **It places the model** on one GPU if it fits (the newest card that fits), splits it across GPUs only if no single
+  card fits, and as a last resort moves expert layers to system RAM, non-loop layers first.
+- **On the first run it downloads** the model (and the image adapter) from Hugging Face and checks their SHA-256. It
+  also downloads a prebuilt runner (the fork's `llama-server`) for your system from this repo's
+  [releases](https://github.com/km6slf/T-Inkling-2-Mini-Prime/releases), built by GitHub Actions. Already have the
+  files? Use `--model`, `--mmproj` and `--server`.
+- **It starts the server** with our tested settings (LoopCD on; n-gram decoding on except CPU-only), opens the chat page
+  and prints the API address. It remembers your answers; `--reconfigure` asks again. `--gpu 1` or `CUDA_VISIBLE_DEVICES`
+  picks the GPU, and `--dry-run` prints the command without starting anything.
+
+Then connect an agent harness:
+
+```bash
+python tinkling.py connect opencode            # print the settings
+python tinkling.py connect opencode --write    # add them to ~/.config/opencode/opencode.json (keeps a backup)
+python tinkling.py connect hermes --write --start
+python tinkling.py connect openclaw --url http://192.168.1.20:8080/v1 --api-key KEY --write
+```
+
+`connect` reads the context and image support from the running server and warns if the context is below 64K.
+
+The launcher was tested on Linux, on an NVIDIA GPU and on the CPU only (with a runner built with the release
+workflow's settings), and `connect` was tested with OpenCode, Hermes Agent and OpenClaw. It has not been tested on
+Windows or macOS yet (GitHub Actions runs its unit tests there), and the prebuilt Windows, macOS and Linux CUDA runners
+have not been tried on real hardware.
+
+## Quick start by hand
 
 The model needs **TernaryNet's llama.cpp fork**
 ([TernaryNet/llama.cpp](https://github.com/TernaryNet/llama.cpp), tag `inkling-v1.1-93375f4`). Stock llama.cpp,
@@ -180,7 +228,12 @@ instead.
 48K context with q8_0 KV and these sampling settings: temperature 0.6, top-p 1.0, 32K output cap, seed 20261214. The
 exact commands are in [docs/HARNESSES.md](docs/HARNESSES.md#6-benchmark-harness-reproducing-our-scores).
 
-An all-in-one launcher with `launch` and `connect` commands is planned ([roadmap](docs/ROADMAP.md)).
+Or let the launcher do it ([details](#quick-start-with-the-launcher)):
+
+```bash
+python tinkling.py launch --context 64k
+python tinkling.py connect opencode --write     # or hermes, openclaw
+```
 
 ## Credits and licence
 

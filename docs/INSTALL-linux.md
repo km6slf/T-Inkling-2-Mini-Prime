@@ -2,6 +2,10 @@
 
 Tested on Ubuntu with an RTX 5060 Ti 16 GB and an RTX 4070 12 GB.
 
+**Easiest:** `python3 tinkling.py launch` downloads the model and a prebuilt runner and starts the server (see the
+[README](../README.md#quick-start-with-the-launcher)). The steps below build the runner yourself; pass the result to the
+launcher with `--server ./build/bin/llama-server` if you like.
+
 ## 1. Requirements
 
 - NVIDIA driver and CUDA toolkit. Use 12.8 or newer for RTX 50-series cards; 12.4 or newer is fine for older cards.
@@ -63,5 +67,7 @@ Then open http://127.0.0.1:8080.
   (see [MEMORY.md](MEMORY.md)).
 - **Less than 12 GB of VRAM:** run `RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf` (10 GB cards), or
   use 12 for 8 GB cards and 24 for smaller ones. See [MEMORY.md](MEMORY.md#quick-option-ram_experts) for the table.
-- **CPU only:** build without `-DGGML_CUDA=ON` and drop `-ngl 99`. Expect about 4-9 tok/s.
+- **CPU only:** build without `-DGGML_CUDA=ON` and use `-ngl 0 -t 8` (or your core count). We measured 4.2 tok/s
+  with 8 threads on a Ryzen 9 9950X that was busy with other jobs, and prompt reading is slow. Leave out the
+  `--spec-type ...` line: n-gram decoding was about 10% slower on the CPU.
 - **LAN access:** use `--host 0.0.0.0 --api-key <key>` and allow the port in your firewall.

@@ -38,7 +38,7 @@ Set these as environment variables (`-e NAME=value`):
 | Variable | Default | Meaning |
 |---|---|---|
 | `CTX` | 32768 | context length in tokens (64K: `65536`) |
-| `SLOTS` | 1 | parallel requests (context is shared between them) |
+| `SLOTS` | 1 | parallel requests (context is shared between them). With 4+ slots at temperature 0.6, n-gram decoding gives no gain ([BENCHMARKS](BENCHMARKS.md#n-gram-decoding-with-4-and-8-requests-at-once)) |
 | `LOOPCD` | on | `off` to disable LoopCD (faster, lower scores) |
 | `RAM_EXPERTS` | 0 | expert layers (0-24) to keep in system RAM for GPUs with less VRAM; see [MEMORY.md](MEMORY.md#quick-option-ram_experts) |
 | `THREADS` | half the cores, at most 16 | CPU threads, used when `RAM_EXPERTS` is above 0 |

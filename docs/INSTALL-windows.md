@@ -3,6 +3,18 @@
 > These steps follow the fork's standard CMake build but **have not been tested on Windows yet**. Please open an issue
 > if something fails. The Docker route (option B) uses the same Linux build we tested.
 
+## Option 0: the launcher (untested on Windows)
+
+Install [Python](https://www.python.org/downloads/) 3.9 or newer and a current NVIDIA driver, then in PowerShell:
+
+```powershell
+py tinkling.py launch
+```
+
+It downloads the model and a prebuilt Windows runner (built by GitHub Actions, with the CUDA 12.8 runtime included)
+and starts the server. Its unit tests run on Windows in GitHub Actions, but nobody has run it on a Windows PC with a
+GPU yet. Please report how it goes.
+
 ## Option A: native build
 
 1. Install:

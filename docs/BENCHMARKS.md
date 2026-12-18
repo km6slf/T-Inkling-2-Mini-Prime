@@ -37,6 +37,27 @@ December 2026.
 
 Averages over the five tests: v1.1 84.0, Prime 83.3, full distillation 83.0, v1.0 82.7.
 
+### Tuning the blend (held-out set)
+
+After v1.1 we tried eight other blends. To avoid tuning on the reported benchmarks, we scored them on a separate
+set: 420 MMLU-Pro questions that are not among the 210 reported ones, plus 125 hard SuperGPQA questions, 545 in
+all. Same settings as above, 18 Dec 2026.
+
+| Variant | Score (545 questions) |
+|---|---|
+| **v1.1 (60% blend, LoopCD 0.3)** | **72.7** |
+| 50% blend | 74.1 |
+| 70% blend | 73.4 |
+| 80% blend | 73.4 |
+| Expert scales 80%, norms and attention 40% | 73.8 |
+| Expert scales 40%, norms and attention 80% | 72.5 |
+| Soup: 60% of run 2 + 30% of run 3 | 73.4 |
+| LoopCD weight 0.2 | 72.8 |
+| LoopCD weight 0.4 | 73.8 |
+
+The spread is 1.6 points and the standard error is about 1.9 points, so none is clearly better. v1.1 stays the
+release; we did not spend more benchmark runs on confirming a variant.
+
 ### MMLU (2,000-question sample)
 
 57 subjects × 35 questions = 1,995 questions, same settings.
@@ -98,8 +119,76 @@ Median per request while 4 requests ran at once on one GPU (Prime: 2 GPUs).
 
 The DSpark draft is slower here: it accepts only 41-56% of its guesses, and the draft costs more than it saves.
 
+### n-gram decoding with 4 and 8 requests at once
+
+v1.1 on an RTX 5060 Ti 16 GB, 18 Dec 2026. Same 8 prompts, 4 rounds (32 requests), 512-token answers, 16K context per
+slot. Total tok/s across all requests:
+
+| Requests at once | Temperature | Off | n-gram | Gain |
+|---|---|---|---|---|
+| 4 | 0.6 | 150.1 | 148.3 | -1% |
+| 4 | 0 | 184.1 | 208.2 | +13% |
+| 8 | 0.6 | 174.4 | 161.8 | -7% |
+| 8 | 0 | 208.2 | 228.0 | +10% |
+
+With several requests at once, n-gram decoding helps only when the output is predictable (temperature 0, or
+repetitive agent output). At temperature 0.6 with ordinary prompts it gains nothing and can cost a few percent, because
+the GPU is already busy with the other requests. A first pass with 2 rounds gave the same picture (-4% / +13% with 4
+requests, -3% / +16% with 8).
+
+### CPU only
+
+v1.1 on a Ryzen 9 9950X, 18 Dec 2026. `-ngl 0 -t 8`, 8K context, one request, 8 prompts, 256-token answers. Other jobs
+were using the CPU at the time (load average about 17), so an idle machine will be faster.
+
+| Mode | Decode tok/s (temp 0.6 / 0) | Total tok/s with prompt reading (temp 0.6 / 0) |
+|---|---|---|
+| Off | 4.2 / 4.2 | 3.6 / 3.6 |
+| n-gram | 3.8 / 3.8 | 3.1 / 3.2 |
+
+On the CPU n-gram decoding is about 10% slower, even at temperature 0: checking the guessed tokens costs more than it
+saves when there is no spare compute. The launcher turns it off for CPU-only runs. Prompt reading ran at about 6
+tokens/s for these short prompts, so a long agent prompt takes minutes.
+
+### Long context
+
+v1.1 on an RTX 5060 Ti 16 GB, 18 Dec 2026. One slot with a 128K context, q8_0 KV cache, n-gram on, greedy decoding. Each
+prompt was a long list of made-up town records with three facts hidden in it (at 10%, 50% and 90% of the way through);
+the question asked for all three.
+
+| Prompt (tokens) | Prompt reading (tok/s) | Time to read it | Decode tok/s | Facts found |
+|---|---|---|---|---|
+| 2,000 | 1,527 | 1.4 s | 82 | 3/3 |
+| 30,000 | 1,610 | 19 s | 64 | 3/3 |
+| 60,000 | 1,362 | 44 s | 57 | 3/3 |
+| 90,000 | 1,170 | 77 s | 54 | 3/3 |
+| 120,000 | 1,034 | 116 s | 54 | 3/3 |
+| 120,000, `-ub 128` | 671 | 179 s | 47 | 3/3 |
+
+The same test with the context sized to each prompt (8K, 32K, 64K, 96K and 128K at `-ub 256`) also found 3/3 every
+time. This is a simple retrieval check: it shows the model can use the whole 128K window, not that it reasons equally
+well over it. Peak VRAM for each context is in [MEMORY.md](MEMORY.md#measured-vram).
+
+### Vision check
+
+v1.1 with the Q8_0 image adapter, 18 Dec 2026. A small check, not a benchmark: 15 questions about 14 images we drew
+ourselves (bar, line, pie and scatter charts, an invoice, a table, counting shapes, left/right, an arrow, an arithmetic
+expression, an analog clock and a colour), each with one known answer. Greedy decoding, answers checked against the
+expected values and read by hand.
+
+| Type | Correct |
+|---|---|
+| Charts (read the largest and smallest bar, a peak, a value from the grid, a pie share, a correlation) | 6/6 |
+| Text (invoice number and total, a table lookup, an arithmetic expression) | 3/3 |
+| Counting (4 triangles; 9 shapes in all) | 2/2 |
+| Position, direction, colour, an analog clock at 9:15 | 4/4 |
+| **Total** | **15/15** |
+
+The images are clean and synthetic, so this shows the image path works and reads charts and printed text well. It
+does not measure photos, handwriting, dense documents or small text; we have not tested those.
+
 ## Not yet measured
 
-- **Vision quality.** We only checked that images work: v1.0 and v1.1 described a test image correctly.
-- **n-gram decoding** with 4 or more requests at once, on CPU only and on Windows.
-- **Long-document behaviour beyond 64K.**
+- **Windows and macOS:** every number here is from Linux with NVIDIA GPUs.
+- **Splitting the model across two GPUs** (the launcher's speed estimate for a split is a guess).
+- **Vision on real photos and documents**, and on public vision benchmarks.

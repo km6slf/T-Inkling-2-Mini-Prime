@@ -3,6 +3,18 @@
 How to run T-Inkling 2 Mini Prime under agent harnesses (OpenCode, Hermes Agent, OpenClaw) and under the benchmark
 harness we used.
 
+**The quick way:** the [launcher](../README.md#quick-start-with-the-launcher) starts the server and writes these
+configs for you:
+
+```bash
+python tinkling.py launch --context 64k
+python tinkling.py connect opencode --write     # or hermes / openclaw; --start also starts the tool
+```
+
+`connect` reads the address, model name, context and image support from the running server, keeps a backup of the
+config file it changes, and warns if the context is below 64K. For a server on another machine add
+`--url http://<server-ip>:8080/v1 --api-key <key>`. The sections below show what it writes.
+
 ## 1. Start the server for agents
 
 Agent harnesses send large system prompts and tool lists, often 10-20K tokens. Use a 64K context and give the model a
@@ -93,9 +105,12 @@ model:
   supports_vision: true
 ```
 
-Run `hermes config check` after editing it by hand. The key names come from Hermes' provider docs; we have not tested
-this setup ourselves yet. Without `supports_vision`, Hermes describes images with a separate tool instead of sending
-them to the model.
+Run `hermes config check` after editing it by hand. If the server needs a key, add `api_key: <key>` under `model`.
+Without `supports_vision`, Hermes describes images with a separate tool instead of sending them to the model.
+
+**Tested (18 Dec 2026)** with Hermes Agent 0.19.0 (installed with pip, no admin rights needed) and the config above,
+written by `tinkling.py connect hermes --write`: a one-shot answer (`hermes chat -q ... -Q`), a terminal tool call that
+created a file, and an image sent with `--image`, which the model described correctly.
 
 ## 4. OpenClaw
 
@@ -115,7 +130,7 @@ Add a custom provider to `~/.openclaw/openclaw.json` (JSON5), then restart the G
         models: [{
           id: "t-inkling-2-mini-prime",
           name: "T-Inkling 2 Mini Prime",
-          reasoning: false,
+          reasoning: true,                  // the model thinks before answering
           input: ["text", "image"],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: 65536,
@@ -144,7 +159,11 @@ Test it:
 openclaw infer model run --gateway --model tinkling/t-inkling-2-mini-prime --prompt "Reply with exactly: pong" --json
 ```
 
-The OpenClaw setup follows OpenClaw's local-model docs. We have not tested it end to end yet.
+**Tested (18 Dec 2026)** with OpenClaw 2026.12.15 (installed with npm into a user folder; it needs Node 24.16 or
+newer) and the config above, written by `tinkling.py connect openclaw --write`: `openclaw config validate` accepts it,
+and the embedded agent (`openclaw agent --local --agent main --message ...`) answered and ran an exec tool call that
+created a file. We did not test the Gateway service or the `onboard` command. With `reasoning: false` OpenClaw warns
+that the model emitted reasoning and hides it, so use `true`.
 
 ## 5. Other apps
 

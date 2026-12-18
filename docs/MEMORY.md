@@ -6,15 +6,35 @@
 |---|---|
 | Expert weights (24 layers, about 0.25 GB each) | 6.05 GiB |
 | Attention, embeddings, output head, router, loop weights | 1.4 GiB |
-| KV cache (q8_0) | about 30 MB per 1K tokens of context, per slot |
-| Image adapter (optional) | 0.35 GB |
+| KV cache (q8_0) and compute buffer | about 50 MB per 1K tokens of context at the default batch size (`-ub 512`), about 30 MB at `-ub 128` |
+| Image adapter (optional) | 0.35 GB file, 0.42 GiB of VRAM |
 | CUDA context and compute buffers | about 0.4-0.8 GB |
 
 Context is cheap because 20 of the 24 layers use a 1,024-token sliding window.
 
 ## Measured VRAM
 
-One slot, q8_0 KV cache, LoopCD on, text only.
+**With the launcher's and run scripts' settings** (default batch size), one slot, q8_0 KV cache, LoopCD and n-gram
+on, text only. RTX 5060 Ti 16 GB, v1.1, 18 Dec 2026. "Peak" is after reading a prompt that fills 94% of the context:
+CUDA's memory pool grows while long prompts are read, so plan for the peak.
+
+| Context | After loading | Peak, context full |
+|---|---|---|
+| 8K | 8,159 MiB (8.0 GiB) | 8,259 MiB (8.1 GiB) |
+| 32K | 9,399 MiB (9.2 GiB) | 9,603 MiB (9.4 GiB) |
+| 64K | 11,003 MiB (10.7 GiB) | 11,333 MiB (11.1 GiB) |
+| 96K | 12,607 MiB (12.3 GiB) | 13,057 MiB (12.8 GiB) |
+| 128K | 14,267 MiB (13.9 GiB) | 15,261 MiB (14.9 GiB) |
+| 128K, `-ub 256` | 12,391 MiB (12.1 GiB) | 12,973 MiB (12.7 GiB) |
+| 128K, `-ub 128` | 11,549 MiB (11.3 GiB) | 12,987 MiB (12.7 GiB) |
+| 64K, `-ub 128` | 9,581 MiB (9.4 GiB) | 10,815 MiB (10.6 GiB) |
+
+Add 0.42 GiB for the image adapter (measured at 32K and 128K). 128K with images peaks at about 15.3 GiB, which only
+fits a 16 GB card with nothing else on it. A smaller batch (`-ub 256`) saves about 2 GiB at 128K and reads long
+prompts about 15% more slowly (882 instead of 1,034 tokens/s at 120K); the launcher uses it only when the default
+does not fit.
+
+**Earlier v1.0 figures with `-ub 128`**, after loading, one slot unless noted:
 
 | Context | VRAM |
 |---|---|
