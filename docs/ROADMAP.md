@@ -33,8 +33,9 @@ One command that does the setup for you.
 
 ## 3. Model
 
-- **Done in v1.1 (17 Dec 2026):** distilled expert scales, blended at 60%. Agent benchmarks (BFCL v4, tau2-bench) for
-  v1.0; v1.1's are running.
+- **Done in v1.1 (17 Dec 2026):** distilled expert scales, blended at 60%. Agent benchmarks for v1.0 and v1.1
+  (v1.1: BFCL v4 79.5, tau2-bench 92.0). n-gram speculative decoding on by default, and a `RAM_EXPERTS` option
+  for smaller GPUs.
 - **Tuning the blend:** other blend ratios, separate ratios for experts and for norms/attention, and a different LoopCD
   weight, chosen on a held-out set of questions that are not in the reported benchmarks. A new version will be released
   only if it is clearly better.
