@@ -426,6 +426,11 @@ def server_env(plan, runner_dir=None, base=None):
         env["CUDA_VISIBLE_DEVICES"] = ",".join(g.uuid or str(g.index) for g in plan.gpus)
     elif plan.kind == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
+    if plan.kind == "gpu" and plan.ub != 512:
+        # A tight fit (a smaller micro-batch was needed): CUDA graphs keep extra buffers, and on a 12 GB card at 64K
+        # long agent runs still ran out of memory with -ub 256 alone. Without graphs they ran (local-browser-agent,
+        # RTX 4070, 18 Dec 2026). A value the user set is kept.
+        env.setdefault("GGML_CUDA_DISABLE_GRAPHS", "1")
     if runner_dir:
         var = {"linux": "LD_LIBRARY_PATH", "darwin": "DYLD_LIBRARY_PATH"}.get(sys.platform, "PATH")
         env[var] = runner_dir + (os.pathsep + env[var] if env.get(var) else "")

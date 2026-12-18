@@ -294,6 +294,14 @@ class TestPlacement(unittest.TestCase):
             e = T.server_env(T.Plan("cpu"), "C:\\r", {"PATH": "C:\\w"})
         self.assertTrue(e["PATH"].startswith("C:\\r"))
 
+    def test_server_env_tight_fit_disables_cuda_graphs(self):
+        g = T.GPU(0, "GPU-aaaa", "x", 1, 1)
+        self.assertNotIn("GGML_CUDA_DISABLE_GRAPHS", T.server_env(T.Plan("gpu", [g]), None, {}))
+        e = T.server_env(T.Plan("gpu", [g], ub=256), None, {})
+        self.assertEqual(e["GGML_CUDA_DISABLE_GRAPHS"], "1")
+        e = T.server_env(T.Plan("gpu", [g], ub=256), None, {"GGML_CUDA_DISABLE_GRAPHS": "0"})
+        self.assertEqual(e["GGML_CUDA_DISABLE_GRAPHS"], "0")
+
 
 # ------------------------------------------------------------------------------------------------ downloads
 
