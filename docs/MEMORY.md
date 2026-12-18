@@ -51,10 +51,10 @@ with experts in RAM: about 10-80 tokens/s instead of hundreds.
 
 | VRAM | Setting |
 |---|---|
-| 10 GB or more | 0 |
-| 8 GB | 5-8 |
-| 6 GB | 12 |
-| 4 GB | 24 |
+| 12 GB or more | 0 |
+| 10 GB | 5 |
+| 8 GB | 12 |
+| 6 GB or less | 24 |
 
 Add about 0.35 GB if you also load the image adapter, and about 30 MB per extra 1K tokens of context.
 

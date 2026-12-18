@@ -61,7 +61,7 @@ Then open http://127.0.0.1:8080.
 
 - **Several GPUs:** select one with `CUDA_VISIBLE_DEVICES=0`. Only split if the model does not fit on one card
   (see [MEMORY.md](MEMORY.md)).
-- **Less than 10 GB of VRAM:** run `RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf` (8 GB cards) or a
-  higher number for smaller cards. See [MEMORY.md](MEMORY.md#quick-option-ram_experts) for the table.
+- **Less than 12 GB of VRAM:** run `RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf` (10 GB cards), or
+  use 12 for 8 GB cards and 24 for smaller ones. See [MEMORY.md](MEMORY.md#quick-option-ram_experts) for the table.
 - **CPU only:** build without `-DGGML_CUDA=ON` and drop `-ngl 99`. Expect about 4-9 tok/s.
 - **LAN access:** use `--host 0.0.0.0 --api-key <key>` and allow the port in your firewall.

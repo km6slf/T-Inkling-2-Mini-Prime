@@ -50,7 +50,7 @@ Set these as environment variables (`-e NAME=value`):
 
 Any arguments after the image name are also passed to llama-server.
 
-If the model doesn't fit in VRAM, set `RAM_EXPERTS` (for example `-e RAM_EXPERTS=5` for an 8 GB card). For a
+If the model doesn't fit in VRAM, set `RAM_EXPERTS` (for example `-e RAM_EXPERTS=5` for a 10 GB card, or 12 for an 8 GB card). For a
 custom split, put `-ot ... --no-op-offload -t N` in `EXTRA_ARGS` (see [MEMORY.md](MEMORY.md)). Without
 `--no-op-offload`, llama.cpp stages weights back onto the GPU while it reads your prompt.
 

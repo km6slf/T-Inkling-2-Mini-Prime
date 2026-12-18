@@ -54,7 +54,7 @@ cap, one sample per question.
 | | **T-Inkling 2 Mini Prime v1.1** | **Inkling 2 Mini Prime Q4_K_M** |
 |---|---|---|
 | File size | **8.0 GB** | 17.8 GB |
-| GPUs needed | **one** 16 GB card (or 8 GB with `RAM_EXPERTS=5`) | two cards in our tests (16 + 12 GB) |
+| GPUs needed | **one** 16 GB card (or 10 GB with `RAM_EXPERTS=5`) | two cards in our tests (16 + 12 GB) |
 | GPQA Diamond (100) | 84.0 | 84.0 |
 | MMLU-Pro (210) | **81.4** | 80.0 |
 | IFEval (270) | **93.3** | 90.0 |
