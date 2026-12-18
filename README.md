@@ -5,6 +5,8 @@ A ternary build of **Inkling 2 Mini Prime** that fits on one consumer GPU. It is
 for Prime (17.8 GB as Q4_K_M). It is level with Prime on GPQA, ahead on MMLU-Pro, IFEval and LiveCodeBench, and
 behind on AIME.
 
+**Community:** questions, results and help on [Discord](https://discord.gg/weAmrTWFkW).
+
 It combines two Apache-2.0 releases:
 
 - **[T-Inkling2-Mini](https://huggingface.co/TernaryNet/T-Inkling2-Mini-GGUF)** by TernaryNet: Inkling 2 Mini with its
