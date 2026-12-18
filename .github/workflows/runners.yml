@@ -1,0 +1,288 @@
+# Builds llama-server from TernaryNet's llama.cpp fork (the only runner that loads T-Inkling's ternary weights) for
+# Linux CUDA, Windows CUDA, macOS Metal and CPU, and attaches the archives plus SHA256SUMS to the GitHub release
+# `runner-<fork tag>`. tinkling.py downloads the archive that matches the machine from that release.
+#
+# Start it from the Actions tab (Run workflow) or by pushing a tag named runner-<fork tag>, e.g.
+#   git tag runner-inkling-v1.1-93375f4 && git push origin runner-inkling-v1.1-93375f4
+# When the fork tag changes, also update FORK_REF in tinkling.py.
+name: Build runners
+
+on:
+  workflow_dispatch:
+    inputs:
+      fork_ref:
+        description: "TernaryNet/llama.cpp tag to build"
+        required: true
+        default: "inkling-v1.1-93375f4"
+      publish:
+        description: "Attach the builds to the release runner-<tag>"
+        type: boolean
+        default: true
+  push:
+    tags: ["runner-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runners-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORK_REPO: https://github.com/TernaryNet/llama.cpp
+  # Real code for RTX 30 / 40 / 50, PTX for Turing (RTX 20, GTX 16) and Ampere datacenter cards (JIT-compiled once).
+  CUDA_ARCHS: "75-virtual;80-virtual;86-real;89-real;120-real"
+  # Flags shared by every build: static llama-server, no OpenSSL (tinkling.py does the downloads), portable CPU code.
+  COMMON_FLAGS: >-
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      fork_ref: ${{ steps.ref.outputs.fork_ref }}
+      tag: ${{ steps.ref.outputs.tag }}
+    steps:
+      - id: ref
+        env:
+          INPUT_REF: ${{ inputs.fork_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$INPUT_REF" ]; then ref="$INPUT_REF"; else ref="${REF_NAME#runner-}"; fi
+          if ! [[ "$ref" =~ ^[A-Za-z0-9._-]+$ ]]; then echo "bad fork ref: $ref"; exit 1; fi
+          echo "fork_ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "tag=runner-$ref" >> "$GITHUB_OUTPUT"
+
+  linux-cuda:
+    needs: setup
+    runs-on: ubuntu-22.04
+    # Ubuntu 22.04 (glibc 2.35) so the binary also runs on older distributions.
+    container: nvidia/cuda:12.8.1-devel-ubuntu22.04
+    timeout-minutes: 340
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ninja-build build-essential \
+            ca-certificates python3-pip
+          pip3 install "cmake>=3.28,<4"
+      - name: Get the fork
+        run: git clone --depth 1 --branch "$FORK_REF" "$FORK_REPO" src
+      - name: Build
+        run: |
+          # shellcheck disable=SC2086,SC2016 # COMMON_FLAGS splits on purpose; $ORIGIN is for the linker
+          cmake -S src -B build -G Ninja $COMMON_FLAGS -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
+            -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined '-DCMAKE_BUILD_RPATH=$ORIGIN'
+          cmake --build build --target llama-server -j "$(nproc)"
+      - name: Package
+        run: |
+          d=out/tinkling-runner; mkdir -p "$d"
+          cp build/bin/llama-server "$d/"
+          # CUDA runtime and cuBLAS: the NVIDIA driver (libcuda.so.1) must come from the system.
+          cp -P /usr/local/cuda/lib64/libcudart.so.12* /usr/local/cuda/lib64/libcublas.so.12* \
+            /usr/local/cuda/lib64/libcublasLt.so.12* "$d/"
+          cp -L "$(gcc -print-file-name=libgomp.so.1)" "$d/"   # OpenMP runtime, missing on some minimal systems
+          cp src/LICENSE "$d/LICENSE-llama.cpp"
+          echo "TernaryNet/llama.cpp $FORK_REF, CUDA 12.8, archs $CUDA_ARCHS" > "$d/BUILD-INFO.txt"
+          missing=$(LD_LIBRARY_PATH="$d" ldd "$d/llama-server" | grep "not found" | grep -v libcuda.so.1 || true)
+          if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+          tar -C out -czf "tinkling-runner-$FORK_REF-linux-x64-cuda.tar.gz" tinkling-runner
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64-cuda
+          path: tinkling-runner-*.tar.gz
+          if-no-files-found: error
+
+  linux-cpu:
+    needs: setup
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+    steps:
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Get the fork
+        run: git clone --depth 1 --branch "$FORK_REF" "$FORK_REPO" src
+      - name: Build
+        run: |
+          # shellcheck disable=SC2086
+          cmake -S src -B build -G Ninja $COMMON_FLAGS
+          cmake --build build --target llama-server -j "$(nproc)"
+      - name: Package
+        run: |
+          d=out/tinkling-runner; mkdir -p "$d"
+          cp build/bin/llama-server "$d/"
+          cp -L "$(gcc -print-file-name=libgomp.so.1)" "$d/"   # OpenMP runtime, missing on some minimal systems
+          cp src/LICENSE "$d/LICENSE-llama.cpp"
+          echo "TernaryNet/llama.cpp $FORK_REF, CPU (AVX2)" > "$d/BUILD-INFO.txt"
+          "$d/llama-server" --version
+          tar -C out -czf "tinkling-runner-$FORK_REF-linux-x64-cpu.tar.gz" tinkling-runner
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64-cpu
+          path: tinkling-runner-*.tar.gz
+          if-no-files-found: error
+
+  windows-cuda:
+    needs: setup
+    runs-on: windows-2022
+    timeout-minutes: 340
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+    steps:
+      - name: Install CUDA 12.8 (redistributable archives)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
+          $manifest = Invoke-RestMethod "$base/redistrib_12.8.1.json"
+          $dest = 'C:\cuda'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          foreach ($c in 'cuda_cudart', 'cuda_nvcc', 'cuda_nvrtc', 'libcublas', 'cuda_cccl', 'cuda_nvtx', 'cuda_profiler_api') {
+            $rel = $manifest.$c.'windows-x86_64'.relative_path
+            if (-not $rel) { throw "$c is not in the CUDA manifest" }
+            $zip = Join-Path $env:RUNNER_TEMP "$c.zip"
+            Invoke-WebRequest "$base/$rel" -OutFile $zip
+            Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP $c)
+            $top = Get-ChildItem (Join-Path $env:RUNNER_TEMP $c) -Directory | Select-Object -First 1
+            Copy-Item (Join-Path $top.FullName '*') $dest -Recurse -Force
+          }
+          "CUDA_PATH=$dest" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$dest\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Get the fork
+        run: git clone --depth 1 --branch "$env:FORK_REF" "$env:FORK_REPO" src
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake -S src -B build -G Ninja %COMMON_FLAGS% -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="%CUDA_ARCHS%" || exit /b 1
+          cmake --build build --target llama-server -j %NUMBER_OF_PROCESSORS% || exit /b 1
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = 'out\tinkling-runner'; New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item build\bin\llama-server.exe $d
+          # Visual C++ runtime and OpenMP DLLs next to the exe, so no VC++ Redistributable install is needed.
+          $vc = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC' -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'x64\Microsoft.VC143.CRT') } | Sort-Object Name -Descending |
+            Select-Object -First 1
+          Copy-Item (Join-Path $vc.FullName 'x64\Microsoft.VC143.CRT\*.dll') $d
+          Copy-Item (Join-Path $vc.FullName 'x64\Microsoft.VC143.OpenMP\vcomp140.dll') $d
+          # CUDA runtime and cuBLAS; the NVIDIA driver (nvcuda.dll) comes from the system.
+          foreach ($p in 'cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll') { Copy-Item "C:\cuda\bin\$p" $d }
+          Copy-Item src\LICENSE "$d\LICENSE-llama.cpp"
+          "TernaryNet/llama.cpp $env:FORK_REF, CUDA 12.8, archs $env:CUDA_ARCHS" | Out-File "$d\BUILD-INFO.txt" -Encoding utf8
+          Compress-Archive -Path $d -DestinationPath "tinkling-runner-$env:FORK_REF-windows-x64-cuda.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-cuda
+          path: tinkling-runner-*.zip
+          if-no-files-found: error
+
+  windows-cpu:
+    needs: setup
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+    steps:
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Get the fork
+        run: git clone --depth 1 --branch "$env:FORK_REF" "$env:FORK_REPO" src
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake -S src -B build -G Ninja %COMMON_FLAGS% || exit /b 1
+          cmake --build build --target llama-server -j %NUMBER_OF_PROCESSORS% || exit /b 1
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = 'out\tinkling-runner'; New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item build\bin\llama-server.exe $d
+          # Visual C++ runtime and OpenMP DLLs next to the exe, so no VC++ Redistributable install is needed.
+          $vc = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC' -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'x64\Microsoft.VC143.CRT') } | Sort-Object Name -Descending |
+            Select-Object -First 1
+          Copy-Item (Join-Path $vc.FullName 'x64\Microsoft.VC143.CRT\*.dll') $d
+          Copy-Item (Join-Path $vc.FullName 'x64\Microsoft.VC143.OpenMP\vcomp140.dll') $d
+          Copy-Item src\LICENSE "$d\LICENSE-llama.cpp"
+          "TernaryNet/llama.cpp $env:FORK_REF, CPU (AVX2)" | Out-File "$d\BUILD-INFO.txt" -Encoding utf8
+          & "$d\llama-server.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server --version failed" }
+          Compress-Archive -Path $d -DestinationPath "tinkling-runner-$env:FORK_REF-windows-x64-cpu.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-cpu
+          path: tinkling-runner-*.zip
+          if-no-files-found: error
+
+  macos-metal:
+    needs: setup
+    runs-on: macos-14
+    timeout-minutes: 120
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+    steps:
+      - name: Get the fork
+        run: git clone --depth 1 --branch "$FORK_REF" "$FORK_REPO" src
+      - name: Build
+        run: |
+          # shellcheck disable=SC2086
+          cmake -S src -B build $COMMON_FLAGS -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON
+          cmake --build build --target llama-server -j "$(sysctl -n hw.ncpu)"
+      - name: Package
+        run: |
+          d=out/tinkling-runner; mkdir -p "$d"
+          cp build/bin/llama-server "$d/"
+          cp src/LICENSE "$d/LICENSE-llama.cpp"
+          echo "TernaryNet/llama.cpp $FORK_REF, Metal (Apple silicon)" > "$d/BUILD-INFO.txt"
+          "$d/llama-server" --version
+          tar -C out -czf "tinkling-runner-$FORK_REF-macos-arm64-metal.tar.gz" tinkling-runner
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64-metal
+          path: tinkling-runner-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [setup, linux-cuda, linux-cpu, windows-cuda, windows-cpu, macos-metal]
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      FORK_REF: ${{ needs.setup.outputs.fork_ref }}
+      TAG: ${{ needs.setup.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum tinkling-runner-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
+        run: |
+          notes="Prebuilt llama-server for T-Inkling 2 Mini Prime, built by GitHub Actions from TernaryNet/llama.cpp tag ${FORK_REF}.
+          Use tinkling.py (it picks the right file and checks it against SHA256SUMS), or unpack the archive for your system:
+          linux-x64-cuda and windows-x64-cuda (NVIDIA, CUDA 12.8 runtime included; needs a driver that supports CUDA 12.8),
+          linux-x64-cpu and windows-x64-cpu (AVX2), macos-arm64-metal (Apple silicon)."
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Runners: TernaryNet/llama.cpp $FORK_REF" --notes "$notes" --latest=false
+          fi
