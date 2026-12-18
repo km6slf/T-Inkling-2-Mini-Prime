@@ -44,7 +44,7 @@ scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf -RamExperts
 
 Measured with v1.1 on an RTX 4070 12 GB and a Ryzen 9 9950X, with n-gram decoding on, the run script's defaults and no
 image adapter. Other programs were using the CPU at the time, so an idle machine may be a little faster. Each layer
-moved costs about 1.4 GB of VRAM less and adds about 3 ms per token. Reading the prompt (prefill) is also much slower
+moved saves about 0.25 GiB of VRAM and adds about 3 ms per token. Reading the prompt (prefill) is also much slower
 with experts in RAM: about 10-80 tokens/s instead of hundreds.
 
 **Rough guide:**
