@@ -157,10 +157,18 @@ jobs:
         run: choco install ninja -y
       - name: Get the fork
         run: git clone --depth 1 --branch "$env:FORK_REF" "$env:FORK_REPO" src
+      - name: MSVC compatibility header
+        shell: pwsh
+        # The fork's src/models/inkling2.cpp calls __builtin_popcountll, which MSVC lacks; CXXFLAGS force-includes this.
+        run: |
+          @('#pragma once', '#if defined(_MSC_VER) && !defined(__clang__)', '#include <intrin.h>',
+            '#define __builtin_popcountll(x) ((int)__popcnt64((unsigned long long)(x)))', '#endif') |
+            Set-Content -Encoding ascii msvc-compat.h
       - name: Build
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          set "CXXFLAGS=/FI%GITHUB_WORKSPACE%\msvc-compat.h"
           cmake -S src -B build -G Ninja %COMMON_FLAGS% -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="%CUDA_ARCHS%" || exit /b 1
           cmake --build build --target llama-server -j %NUMBER_OF_PROCESSORS% || exit /b 1
       - name: Package
@@ -197,10 +205,18 @@ jobs:
         run: choco install ninja -y
       - name: Get the fork
         run: git clone --depth 1 --branch "$env:FORK_REF" "$env:FORK_REPO" src
+      - name: MSVC compatibility header
+        shell: pwsh
+        # The fork's src/models/inkling2.cpp calls __builtin_popcountll, which MSVC lacks; CXXFLAGS force-includes this.
+        run: |
+          @('#pragma once', '#if defined(_MSC_VER) && !defined(__clang__)', '#include <intrin.h>',
+            '#define __builtin_popcountll(x) ((int)__popcnt64((unsigned long long)(x)))', '#endif') |
+            Set-Content -Encoding ascii msvc-compat.h
       - name: Build
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          set "CXXFLAGS=/FI%GITHUB_WORKSPACE%\msvc-compat.h"
           cmake -S src -B build -G Ninja %COMMON_FLAGS% || exit /b 1
           cmake --build build --target llama-server -j %NUMBER_OF_PROCESSORS% || exit /b 1
       - name: Package
@@ -228,7 +244,7 @@ jobs:
 
   macos-metal:
     needs: setup
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 120
     env:
       FORK_REF: ${{ needs.setup.outputs.fork_ref }}
