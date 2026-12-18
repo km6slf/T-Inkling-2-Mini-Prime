@@ -1,0 +1,32 @@
+# Unit tests for tinkling.py (no GPU or model needed) on Linux, Windows and macOS.
+name: Launcher tests
+
+on:
+  push:
+    paths: ["tinkling.py", "tests/**", ".github/workflows/launcher-tests.yml"]
+  pull_request:
+    paths: ["tinkling.py", "tests/**", ".github/workflows/launcher-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Dry run
+        run: python tinkling.py launch --dry-run --yes --gpu none
+        env:
+          TINKLING_HOME: ${{ runner.temp }}/tinkling
