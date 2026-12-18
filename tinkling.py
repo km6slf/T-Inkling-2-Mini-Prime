@@ -439,7 +439,8 @@ def http_open(url, headers=None, timeout=60):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
-def sha256_file(path, progress=True):
+def sha256_file(path, progress=True, name=None):
+    name = name or os.path.basename(path)
     h = hashlib.sha256()
     size = os.path.getsize(path)
     done, last = 0, 0.0
@@ -449,9 +450,9 @@ def sha256_file(path, progress=True):
             done += len(chunk)
             if progress and size > 64 << 20 and time.time() - last > 2:
                 last = time.time()
-                print(f"\r  checking {os.path.basename(path)}: {100 * done // size}%", end="", flush=True)
+                print(f"\r  checking {name}: {100 * done // size}%", end="", flush=True)
     if progress and size > 64 << 20:
-        print(f"\r  checking {os.path.basename(path)}: done   ", flush=True)
+        print(f"\r  checking {name}: done   ", flush=True)
     return h.hexdigest()
 
 
@@ -500,7 +501,7 @@ def download(url, dest, sha256=None, size=None, progress=True):
     if size and got != size:
         raise LauncherError(f"{os.path.basename(dest)}: got {got} bytes, expected {size}; run again to resume")
     if sha256:
-        digest = sha256_file(part, progress)
+        digest = sha256_file(part, progress, os.path.basename(dest))
         if digest.lower() != sha256.lower():
             os.remove(part)
             raise LauncherError(f"{os.path.basename(dest)}: SHA-256 mismatch (got {digest}); the file was deleted, "
@@ -735,13 +736,11 @@ def print_hardware(hw):
 
 # ------------------------------------------------------------------------------------------------ launch
 
-def port_free(host, port):
+def port_free(port):
+    """True if nothing accepts connections on the port (a connect test, so sockets in TIME_WAIT don't count)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind(("127.0.0.1" if host == "127.0.0.1" else "", port))
-            return True
-        except OSError:
-            return False
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) != 0
 
 
 def wait_health(proc, port, timeout=900, key=None):
@@ -812,9 +811,12 @@ def cmd_launch(args):
         api_key = "tk-" + secrets.token_urlsafe(24)
         log(f"Created an API key for network use: {api_key}")
     port = args.port or cfg.get("port", 8080)
-    spec = (args.spec or cfg.get("spec", "ngram")) != "off"
+    spec_choice = args.spec or cfg.get("spec", "auto")
 
-    plan = plan_placement(hw, ctx, vision, args.threads)
+    threads = args.threads or cfg.get("threads")
+    plan = plan_placement(hw, ctx, vision, threads)
+    # n-gram decoding: on by default, but off on the CPU only, where it measured about 10% slower
+    spec = spec_choice == "ngram" or (spec_choice == "auto" and plan.kind != "cpu")
     log("")
     mem = f"RAM ~{plan.ram_gib:.1f} GiB" if plan.kind == "cpu" else f"VRAM ~{plan.vram_gib:.1f} GiB"
     log(f"Plan: {fmt_ctx(ctx)} context, images {'on' if vision else 'off'}, {plan.describe()}; {mem}, "
@@ -827,11 +829,13 @@ def cmd_launch(args):
     if ctx < AGENT_MIN_CTX:
         log(f"Note: agent harnesses need 64K context; you chose {fmt_ctx(ctx)}.")
 
-    cfg.update({"context": ctx, "vision": vision, "listen": listen, "port": port, "spec": "ngram" if spec else "off"})
+    cfg.update({"context": ctx, "vision": vision, "listen": listen, "port": port, "spec": spec_choice})
     if api_key:
         cfg["api_key"] = api_key
     if args.gpu is not None:
         cfg["gpu"] = args.gpu
+    if args.threads:
+        cfg["threads"] = args.threads
     if args.model:
         cfg["model"] = os.path.abspath(args.model)
     if args.mmproj:
@@ -846,7 +850,7 @@ def cmd_launch(args):
         model = cfg.get("model") or os.path.join(model_dir, MODEL_FILE)
         mmproj = (cfg.get("mmproj") or os.path.join(model_dir, MMPROJ_FILE)) if vision else None
         server = args.server or os.environ.get("LLAMA_SERVER") or cfg.get("server") or "llama-server"
-        a = server_args(plan, ctx, vision, listen, port, model, mmproj, api_key, args.threads, spec, hw.cores)
+        a = server_args(plan, ctx, vision, listen, port, model, mmproj, api_key, threads, spec, hw.cores)
         env = server_env(plan, None, {})
         envs = " ".join(f"{k}={v}" for k, v in sorted(env.items()))
         log("\nCommand (dry run, nothing started):")
@@ -857,9 +861,9 @@ def cmd_launch(args):
     model, mmproj = ensure_models(cfg, model_dir, vision, cfg.get("model"), cfg.get("mmproj"))
     save_config(cfg)
     server, runner_dir = resolve_server(args, cfg, hw)
-    if not port_free("127.0.0.1" if listen == "local" else "0.0.0.0", port):
+    if not port_free(port):
         raise LauncherError(f"port {port} is in use; pick another with --port")
-    a = server_args(plan, ctx, vision, listen, port, model, mmproj, api_key, args.threads, spec, hw.cores)
+    a = server_args(plan, ctx, vision, listen, port, model, mmproj, api_key, threads, spec, hw.cores)
     env = server_env(plan, runner_dir)
     log("Starting: " + " ".join(_q(x) for x in [server] + a))
     logf = open(os.path.join(data_dir(), "server.log"), "w", encoding="utf-8")
@@ -1301,7 +1305,8 @@ def build_parser():
     lp.add_argument("--port", type=int, help="port (default 8080)")
     lp.add_argument("--threads", type=int, help="CPU threads when layers run on the CPU (default: half the cores, "
                                                 "at most 16)")
-    lp.add_argument("--spec", choices=["ngram", "off"], help="n-gram speculative decoding (default on; same output)")
+    lp.add_argument("--spec", choices=["auto", "ngram", "off"],
+                    help="n-gram speculative decoding, same output (auto: on, except when running on the CPU only)")
     lp.add_argument("--reconfigure", action="store_true", help="ask the questions again")
     lp.add_argument("--yes", "-y", action="store_true", help="no questions: use saved choices or defaults")
     lp.add_argument("--no-browser", action="store_true", help="don't open the chat page")

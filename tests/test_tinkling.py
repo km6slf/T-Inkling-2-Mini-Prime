@@ -644,6 +644,24 @@ class TestLaunchCli(TmpHome):
         self.assertIn("expert layers in RAM", out)
         self.assertIn("--no-op-offload", out)
 
+    def test_spec_auto_off_on_cpu(self):
+        rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--context", "8k"], answers=[], gpus=[])
+        self.assertIn("-ngl 0", out)
+        self.assertNotIn("--spec-type", out)
+        rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--spec", "ngram"], answers=[], gpus=[])
+        self.assertIn("--spec-type ngram-mod", out)
+        rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--spec", "auto"], answers=[])
+        self.assertIn("--spec-type ngram-mod", out)
+
+    def test_port_free(self):
+        import socket
+        with socket.socket() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            self.assertFalse(T.port_free(port))
+        self.assertTrue(T.port_free(port))
+
     def test_context_parse(self):
         self.assertEqual(T.parse_context("64k"), 65536)
         self.assertEqual(T.parse_context("98304"), 98304)
