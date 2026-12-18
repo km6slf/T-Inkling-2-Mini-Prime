@@ -40,6 +40,7 @@ Set these as environment variables (`-e NAME=value`):
 | `CTX` | 32768 | context length in tokens (64K: `65536`) |
 | `SLOTS` | 1 | parallel requests (context is shared between them) |
 | `LOOPCD` | on | `off` to disable LoopCD (faster, lower scores) |
+| `SPEC` | ngram | n-gram speculative decoding: same output, faster on repetitive text (code edits, JSON, tool calls). `off` to disable |
 | `MODEL` | /models/T-Inkling-2-Mini-Prime.gguf | model path inside the container |
 | `MMPROJ` | /models/mmproj-Inkling-2-Mini-Q8_0.gguf | image adapter, used if present; `none` to disable |
 | `API_KEY` | (none) | require this key; set it if you expose the port on your network |

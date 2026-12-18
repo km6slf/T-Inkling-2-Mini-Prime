@@ -12,11 +12,14 @@ fixed name with `--alias`:
 llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf \
   -ngl 99 -fa on -c 65536 -np 1 -ctk q8_0 -ctv q8_0 --jinja \
   --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 \
-  --alias t-inkling-2-mini-prime --host 127.0.0.1 --port 8080
+  --alias t-inkling-2-mini-prime --host 127.0.0.1 --port 8080 \
+  --spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64
 ```
 
 - **`--jinja` is required for tool calls.** Without it, tool calls come back as plain text.
 - **LoopCD is on by default** in the release GGUF, so no flag is needed.
+- **The last line turns on n-gram speculative decoding.** It doesn't change the output and helps most with agents,
+  which repeat a lot of text (tool calls, file edits). The Docker image and run scripts turn it on by default.
 - **Docker:** use `-e CTX=65536`. The container already sets the alias.
 - **Harness on another machine:** add `--host 0.0.0.0 --api-key <key>`, use `http://<server-ip>:8080/v1` below, and
   give the harness the key.

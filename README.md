@@ -1,8 +1,9 @@
 # T-Inkling 2 Mini Prime
 
 A ternary build of **Inkling 2 Mini Prime** that fits on one consumer GPU. It is an **8.0 GB** GGUF that runs at about
-**89 tokens/s on a single RTX 5060 Ti 16 GB**. On our benchmark set it matches Prime (17.8 GB as Q4_K_M) on four of
-five tests.
+**89 tokens/s on a single RTX 5060 Ti 16 GB**. **Version 1.1** averages 84.0 on our five-benchmark set, against 83.3
+for Prime (17.8 GB as Q4_K_M). It is level with Prime on GPQA, ahead on MMLU-Pro, IFEval and LiveCodeBench, and
+behind on AIME.
 
 It combines two Apache-2.0 releases:
 
@@ -12,10 +13,18 @@ It combines two Apache-2.0 releases:
   Inkling 2 Mini. We merged the attention part of Prime's LoRA into the ternary model (see
   [How it was built](docs/HOW-IT-WAS-BUILT.md)).
 
+**What's new in v1.1 (17 Dec 2026):**
+- **Distilled from Prime.** The expert scales, norm gains and attention were trained to match Prime's answers, with the
+  ternary codes left unchanged. The release keeps 60% of that change (a weight-space blend), which scored better than
+  the full change. File size, format and speed are the same as v1.0. See [How it was built](docs/HOW-IT-WAS-BUILT.md).
+- **n-gram speculative decoding is on by default** in the Docker image and run scripts. Its output is the same as
+  normal decoding, and it is faster on repetitive text such as code edits, JSON and tool calls. See [Speed](#speed-and-memory).
+- v1.0 is still available: on Hugging Face, choose the `v1.0` tag.
+
 **LoopCD**, a decoding option of the model's loop layers, is turned on by default in the release file.
 Vision works with the Inkling 2 Mini image adapter.
 
-> **Download:** [huggingface.co/km6slf/T-Inkling-2-Mini-Prime](https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime). It has the model (8.0 GB, LoopCD on by default), the image
+> **Download:** [huggingface.co/km6slf/T-Inkling-2-Mini-Prime](https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime). It has the model (v1.1, 8.0 GB, LoopCD on by default), the image
 > adapter and checksums. We tested on Linux with NVIDIA GPUs; the Windows steps have not been tested yet. An easy
 > launcher is planned; see the [roadmap](docs/ROADMAP.md).
 
@@ -27,20 +36,24 @@ cap, one sample per question.
 | Model | Size | GPQA Diamond | MMLU-Pro | IFEval | AIME 2026 | LiveCodeBench v6 |
 |---|---|---|---|---|---|---|
 | Inkling 2 Mini Prime (Q4_K_M) | 17.8 GB | 84.0 | 80.0 | 90.0 | 86.7 | 76.0 |
-| **T-Inkling 2 Mini Prime + LoopCD** | **8.0 GB** | **80.0** | **81.0** | **90.0** | **86.7** | **76.0** |
-| T-Inkling 2 Mini Prime, LoopCD off | 8.0 GB | 75.0 | 75.7 | – | – | – |
-| T-Inkling 2 Mini Prime + LoopCD, 64K cap | 8.0 GB | 85.0 | 77.1 | – | – | – |
+| **T-Inkling 2 Mini Prime v1.1 + LoopCD** | **8.0 GB** | **84.0** | **81.4** | **93.3** | **83.3** | **78.0** |
+| T-Inkling 2 Mini Prime v1.0 + LoopCD | 8.0 GB | 80.0 | 81.0 | 90.0 | 86.7 | 76.0 |
+| v1.0, LoopCD off | 8.0 GB | 75.0 | 75.7 | – | – | – |
+| v1.0 + LoopCD, 64K cap | 8.0 GB | 85.0 | 77.1 | – | – | – |
 
 - **Sample sizes are small.** GPQA uses 100 questions, MMLU-Pro 210, IFEval 270, AIME 30 and LCB 50. Each score is
   uncertain by about ±3-8 points, so read "matches" as "within noise".
 - **The 64K cap** helps GPQA, where the ternary model reasons longer than Prime. It did not help MMLU-Pro.
-- **Agentic and tool-calling benchmarks** (BFCL, tau2) have not been run on this build yet. Prime's were.
+- **MMLU, 1,995 questions** (57 subjects × 35): v1.1 scored 88.5% and our Prime Q4_K_M 89.5% on the same
+  questions. Prime's published score at full precision is 89.0%.
+- **Agent and tool-calling benchmarks:** v1.0 scored 77.7% on BFCL (Prime 77.2%) and 90.0% on tau2 (Prime 91.0%).
+  v1.1's runs are in progress; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) will be updated when they finish.
 
 The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Speed and memory
 
-Measured with one request at a time, q8_0 KV cache and LoopCD on.
+Measured with one request at a time, q8_0 KV cache and LoopCD on, without speculative decoding.
 
 | Setup | VRAM | Decode |
 |---|---|---|
@@ -49,6 +62,21 @@ Measured with one request at a time, q8_0 KV cache and LoopCD on.
 | Whole model on GPU, 64K context | 9.6 GB | ~89 tok/s |
 | Loop layers on GPU, other experts in system RAM, 32K | 5.7 GB (+3 GB RAM) | 20 tok/s |
 | All experts in system RAM, 32K | 2.5 GB (+6.5 GB RAM) | 8.7 tok/s |
+
+**n-gram speculative decoding** guesses the next tokens from text already in the context, and the model checks every
+guess, so the output is the same as normal decoding. It needs no extra file and almost no memory. Measured on an RTX
+4070 12 GB, total tokens/s across all requests:
+
+| Requests at once | Temperature | Off | n-gram | Gain |
+|---|---|---|---|---|
+| 1 | 0.6 | 87.5 | 93.0 | +6% |
+| 1 | 0 | 87.6 | 113.0 | +29% |
+| 2 | 0.6 | 132.3 | 146.2 | +10% |
+| 2 | 0 | 134.0 | 171.9 | +28% |
+
+On very repetitive output, such as an agent rewriting a file, a single request reached 460 tokens/s. The Docker image
+and run scripts turn it on by default (`SPEC=off` or `-Spec off` turns it off). The DSpark draft model that comes with
+Inkling was slower on this build and is not used.
 
 Context is cheap: each extra 1K tokens adds about 30 MB. Only 4 of the 24 layers keep the full context; the rest use a
 1,024-token window. The image adapter adds about 0.35 GB. See [docs/MEMORY.md](docs/MEMORY.md) for how to split the
@@ -70,8 +98,11 @@ Once the fork is built, run it like this:
 ```bash
 llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf \
   -ngl 99 -fa on -c 32768 -np 1 -ctk q8_0 -ctv q8_0 --jinja \
-  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime
+  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime \
+  --spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64
 ```
+
+The last line turns on n-gram speculative decoding. It is optional and doesn't change the output.
 
 Then open `http://127.0.0.1:8080` for the chat page. Other apps can use the OpenAI-compatible API at
 `http://127.0.0.1:8080/v1`.
@@ -89,7 +120,8 @@ Full details, including config files for each tool, are in [docs/HARNESSES.md](d
 ```bash
 llama-server -m T-Inkling-2-Mini-Prime.gguf --mmproj mmproj-Inkling-2-Mini-Q8_0.gguf -ngl 99 -fa on \
   -c 65536 -np 1 -ctk q8_0 -ctv q8_0 --jinja --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 \
-  --alias t-inkling-2-mini-prime --port 8080
+  --alias t-inkling-2-mini-prime --port 8080 \
+  --spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64
 ```
 
 | Harness | Setup | Launch |
@@ -114,6 +146,8 @@ An all-in-one launcher with `launch` and `connect` commands is planned ([roadmap
   [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/).
 - **T-Inkling2-Mini** ternary weights and the llama.cpp fork by TernaryNet, Apache-2.0 (llama.cpp itself is MIT).
 - **Inkling 2 Mini Prime** LoRA by nokeep, Apache-2.0.
+- **Distillation prompts** (v1.1) came from UltraChat 200k (MIT), GSM8K (MIT), MATH (MIT), Magicoder-OSS-Instruct-75K
+  (MIT) and Glaive function calling v2 (Apache-2.0). The answers were generated by Prime.
 - This repository's documents, scripts and benchmark data are under Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
   The model is a modified version of the works above: we merged weights and changed storage formats.
 

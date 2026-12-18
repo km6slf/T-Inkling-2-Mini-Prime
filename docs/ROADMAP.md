@@ -1,6 +1,6 @@
 # Roadmap
 
-## 1. Hugging Face release (done, 16 Dec 2026)
+## 1. Hugging Face release (v1.0 16 Dec 2026, v1.1 17 Dec 2026)
 
 - https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime: the GGUF with LoopCD on by default, the image adapter, a model card and checksums.
 
@@ -33,5 +33,8 @@ One command that does the setup for you.
 
 ## 3. Model
 
-- Agent benchmarks (BFCL v4, tau2-bench) on this build.
-- Distilled expert scales: the same format and speed, aiming to close the remaining GPQA gap.
+- **Done in v1.1 (17 Dec 2026):** distilled expert scales, blended at 60%. Agent benchmarks (BFCL v4, tau2-bench) for
+  v1.0; v1.1's are running.
+- **Tuning the blend:** other blend ratios, separate ratios for experts and for norms/attention, and a different LoopCD
+  weight, chosen on a held-out set of questions that are not in the reported benchmarks. A new version will be released
+  only if it is clearly better.
