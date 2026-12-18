@@ -46,8 +46,8 @@ cap, one sample per question.
 - **The 64K cap** helps GPQA, where the ternary model reasons longer than Prime. It did not help MMLU-Pro.
 - **MMLU, 1,995 questions** (57 subjects × 35): v1.1 scored 88.5% and our Prime Q4_K_M 89.5% on the same
   questions. Prime's published score at full precision is 89.0%.
-- **Agent and tool-calling benchmarks:** v1.0 scored 77.7% on BFCL (Prime 77.2%) and 90.0% on tau2 (Prime 91.0%).
-  v1.1's runs are in progress; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) will be updated when they finish.
+- **Agent and tool-calling benchmarks:** v1.1 scored **79.5% on BFCL** (Prime 77.2%, v1.0 77.7%) and **92.0% on
+  tau2** (Prime 91.0%, v1.0 90.0%).
 
 The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 

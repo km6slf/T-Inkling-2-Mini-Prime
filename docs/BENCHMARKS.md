@@ -55,7 +55,7 @@ The server ran 2 slots × 98K context with a 4,096-token reasoning budget.
 |---|---|---|
 | Inkling 2 Mini Prime, Q4_K_M | 77.2 | 91.0 |
 | T-Inkling 2 Mini Prime v1.0 | 77.7 | 90.0 |
-| T-Inkling 2 Mini Prime v1.1 | in progress | in progress |
+| **T-Inkling 2 Mini Prime v1.1** | **79.5** | **92.0** |
 
 What we learned:
 
