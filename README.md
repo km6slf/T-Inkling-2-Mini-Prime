@@ -49,6 +49,42 @@ cap, one sample per question.
 - **Agent and tool-calling benchmarks:** v1.1 scored **79.5% on BFCL** (Prime 77.2%, v1.0 77.7%) and **92.0% on
   tau2** (Prime 91.0%, v1.0 90.0%).
 
+### v1.1 vs Inkling 2 Mini Prime Q4_K_M at a glance
+
+| | **T-Inkling 2 Mini Prime v1.1** | **Inkling 2 Mini Prime Q4_K_M** |
+|---|---|---|
+| File size | **8.0 GB** | 17.8 GB |
+| GPUs needed | **one** 16 GB card (or 8 GB with `RAM_EXPERTS=5`) | two cards in our tests (16 + 12 GB) |
+| GPQA Diamond (100) | 84.0 | 84.0 |
+| MMLU-Pro (210) | **81.4** | 80.0 |
+| IFEval (270) | **93.3** | 90.0 |
+| AIME 2026 (30) | 83.3 | **86.7** |
+| LiveCodeBench v6 (50) | **78.0** | 76.0 |
+| **Average of the five** | **84.0** | 83.3 |
+| MMLU, 1,995 questions | 88.5 | **89.5** (published at full precision: 89.0) |
+| BFCL v4 tool calling (556) | **79.5** | 77.2 |
+| tau2-bench agent tasks (100) | **92.0** | 91.0 |
+| Private agent-skills benchmark, OpenClaw-style harness (105 runs) | 93 | **96** |
+| Same benchmark, [Freehand](https://github.com/microsoft/FreeHand) harness (105 runs) | **100** | 97 |
+
+**How to read it:**
+- **Most gaps are within noise.** Each test uses 30-556 questions, so a difference of 1-3 points could go either way.
+- **Strengths:** v1.1 is at least as good at following instructions, tool calling and agent work. It is ahead on
+  IFEval, BFCL and tau2-bench.
+- **Weaknesses:** it is slightly behind on AIME (one problem of 30), on broad knowledge (MMLU, by 1 point) and on the
+  private benchmark with the OpenClaw-style harness. About 2 of those 3 points came from a grading rule that counted
+  a clarifying question as a failed action.
+- **The private benchmark** is 35 real agent tasks (run a skill, plan, or refuse unsafe actions), 3 runs each, with
+  simulated tools. It isn't published because the tasks contain personal data. Freehand's grading was adapted to its
+  single bash tool, so compare its rows with each other, not with the OpenClaw-style rows.
+- **Speed:** v1.1 decodes at about 89 tokens/s on one RTX 5060 Ti 16 GB. n-gram decoding adds up to about 30% on
+  repetitive output. In our benchmark runs, with 4 requests sharing one GPU, the ternary build decoded faster per
+  request than Prime split across two GPUs (39.4 vs 26.6 tok/s, with LoopCD off). Prime's speed for a single
+  request was not measured.
+
+**Bottom line:** for agent and tool use, v1.1 is at least as good as Prime Q4_K_M at less than half the memory.
+Prime keeps a small edge on hard maths and raw knowledge, within noise at these sample sizes.
+
 The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Speed and memory
