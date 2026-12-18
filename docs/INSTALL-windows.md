@@ -26,6 +26,9 @@ cmake --build build --config Release --target llama-server
 scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf
 ```
 
+   On a GPU with less than 10 GB of VRAM, add `-RamExperts 5` (8 GB cards) or a higher number for smaller cards; see
+   [MEMORY.md](MEMORY.md#quick-option-ram_experts). n-gram decoding is on by default (`-Spec off` turns it off).
+
 4. Open http://127.0.0.1:8080.
 
 ## Option B: WSL2 + Docker

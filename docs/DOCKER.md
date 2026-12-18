@@ -40,6 +40,8 @@ Set these as environment variables (`-e NAME=value`):
 | `CTX` | 32768 | context length in tokens (64K: `65536`) |
 | `SLOTS` | 1 | parallel requests (context is shared between them) |
 | `LOOPCD` | on | `off` to disable LoopCD (faster, lower scores) |
+| `RAM_EXPERTS` | 0 | expert layers (0-24) to keep in system RAM for GPUs with less VRAM; see [MEMORY.md](MEMORY.md#quick-option-ram_experts) |
+| `THREADS` | half the cores, at most 16 | CPU threads, used when `RAM_EXPERTS` is above 0 |
 | `SPEC` | ngram | n-gram speculative decoding: same output, faster on repetitive text (code edits, JSON, tool calls). `off` to disable |
 | `MODEL` | /models/T-Inkling-2-Mini-Prime.gguf | model path inside the container |
 | `MMPROJ` | /models/mmproj-Inkling-2-Mini-Q8_0.gguf | image adapter, used if present; `none` to disable |
@@ -48,8 +50,9 @@ Set these as environment variables (`-e NAME=value`):
 
 Any arguments after the image name are also passed to llama-server.
 
-If the model doesn't fit in VRAM, add `--no-op-offload` to `EXTRA_ARGS` along with the split from
-[MEMORY.md](MEMORY.md). Otherwise llama.cpp stages weights back onto the GPU while it reads your prompt.
+If the model doesn't fit in VRAM, set `RAM_EXPERTS` (for example `-e RAM_EXPERTS=5` for an 8 GB card). For a
+custom split, put `-ot ... --no-op-offload -t N` in `EXTRA_ARGS` (see [MEMORY.md](MEMORY.md)). Without
+`--no-op-offload`, llama.cpp stages weights back onto the GPU while it reads your prompt.
 
 **Tested (16 Dec 2026):** the image builds from scratch in about 50 minutes for all six GPU architectures, at 6.4 GB.
 It serves the model, image adapter and alias correctly, both with the weights in system RAM and fully on one GPU.

@@ -23,6 +23,45 @@ One slot, q8_0 KV cache, LoopCD on, text only.
 | 64K | 9.6 GB |
 | 4 slots × 48K | 12.8 GB |
 
+## Quick option: `RAM_EXPERTS`
+
+The run scripts and the Docker image take one setting for this: the number of expert layers (0-24) to keep in system
+RAM. They choose the layers for you (non-loop layers first), add `--no-op-offload` and set a sensible CPU thread
+count.
+
+```bash
+RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf 32768                    # Linux
+docker run ... -e RAM_EXPERTS=5 ...                                                      # Docker
+scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf -RamExperts 5       # Windows
+```
+
+| `RAM_EXPERTS` | Run script and Docker | VRAM at 32K | Decode |
+|---|---|---|---|
+| 0 (default) | everything on the GPU | 9.4 GiB | 81 tok/s |
+| 5 | layers 0-4 | 8.2 GiB | 38 tok/s |
+| 12 | all non-loop layers (0-5, 18-23) | 6.5 GiB | 20 tok/s |
+| 24 | all experts | 3.4 GiB | 8 tok/s |
+
+Measured with v1.1 on an RTX 4070 12 GB and a Ryzen 9 9950X, with n-gram decoding on, the run script's defaults and no
+image adapter. Other programs were using the CPU at the time, so an idle machine may be a little faster. Each layer
+moved costs about 1.4 GB of VRAM less and adds about 3 ms per token. Reading the prompt (prefill) is also much slower
+with experts in RAM: about 10-80 tokens/s instead of hundreds.
+
+**Rough guide:**
+
+| VRAM | Setting |
+|---|---|
+| 10 GB or more | 0 |
+| 8 GB | 5-8 |
+| 6 GB | 12 |
+| 4 GB | 24 |
+
+Add about 0.35 GB if you also load the image adapter, and about 30 MB per extra 1K tokens of context.
+
+**CPU threads matter.** With experts in RAM, llama.cpp by default uses every core. If anything else is using the CPU,
+that can make it 5-10 times slower: in one of our tests it dropped from 36 to 6 tok/s. The scripts therefore use half
+the cores, at most 16. To choose yourself, set `THREADS` (Linux and Docker) or `-Threads` (Windows).
+
 ## Where to put the model
 
 Use the first of these that fits:
@@ -45,8 +84,10 @@ Use the first of these that fits:
 | 12 non-loop layers | 5.7 GB | 20 tok/s |
 | all 24 layers | 2.5 GB | 8.7 tok/s |
 
-Each expert layer moved to RAM costs about 3 ms per token on a Ryzen 9 9950X. For an 8 GB card, moving 4-5 non-loop
-layers should fit at an estimated 35-40 tok/s. That figure is estimated, not measured.
+These v1.0 figures were measured with `-ub 128`, which uses less VRAM than the run scripts' default batch size. Add
+`-ub 128` (or `EXTRA_ARGS="-ub 128"` in Docker) to save about 0.7-1 GB more, at the cost of slower prompt reading.
+Each expert layer moved to RAM costs about 3 ms per token on a Ryzen 9 9950X. If you set `-ot` by hand, also set
+`-t` (see "CPU threads matter" above).
 
 **Always add `--no-op-offload` when experts are in RAM.** Without it, llama.cpp copies them back to the GPU while it
 reads your prompt, which adds 1-4 GB of VRAM.

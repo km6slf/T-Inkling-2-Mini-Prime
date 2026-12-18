@@ -11,6 +11,8 @@ services:
     environment:
       - CTX=32768
       - LOOPCD=on
+      - RAM_EXPERTS=0              # expert layers in system RAM for smaller GPUs (0-24, see docs/MEMORY.md)
+      # - THREADS=8                # CPU threads when experts are in RAM (default: half the cores, at most 16)
       - SPEC=ngram                 # lossless n-gram speculative decoding; off to disable
       # - API_KEY=change-me
     deploy:

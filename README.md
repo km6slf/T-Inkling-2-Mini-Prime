@@ -53,15 +53,17 @@ The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCH
 
 ## Speed and memory
 
-Measured with one request at a time, q8_0 KV cache and LoopCD on, without speculative decoding.
+Measured with one request at a time, q8_0 KV cache and LoopCD on. The first three rows use v1.0 with `-ub 128` and no
+speculative decoding. The `RAM_EXPERTS` rows use v1.1 with the run script's defaults and n-gram on, on an RTX 4070.
 
 | Setup | VRAM | Decode |
 |---|---|---|
 | Whole model on GPU, 8K context | 7.9 GB | ~89 tok/s |
 | Whole model on GPU, 32K context | 8.7 GB | 89 tok/s (RTX 5060 Ti 16 GB); 89-92 tok/s (RTX 4070 12 GB) |
 | Whole model on GPU, 64K context | 9.6 GB | ~89 tok/s |
-| Loop layers on GPU, other experts in system RAM, 32K | 5.7 GB (+3 GB RAM) | 20 tok/s |
-| All experts in system RAM, 32K | 2.5 GB (+6.5 GB RAM) | 8.7 tok/s |
+| 5 expert layers in system RAM (`RAM_EXPERTS=5`), 32K | 8.2 GiB | 38 tok/s |
+| 12 non-loop expert layers in RAM (`RAM_EXPERTS=12`), 32K | 6.5 GiB (+3 GB RAM) | 20 tok/s |
+| All experts in system RAM (`RAM_EXPERTS=24`), 32K | 3.4 GiB (+6.5 GB RAM) | 8 tok/s |
 
 **n-gram speculative decoding** guesses the next tokens from text already in the context, and the model checks every
 guess, so the output is the same as normal decoding. It needs no extra file and almost no memory. Measured on an RTX
@@ -79,7 +81,9 @@ and run scripts turn it on by default (`SPEC=off` or `-Spec off` turns it off). 
 Inkling was slower on this build and is not used.
 
 Context is cheap: each extra 1K tokens adds about 30 MB. Only 4 of the 24 layers keep the full context; the rest use a
-1,024-token window. The image adapter adds about 0.35 GB. See [docs/MEMORY.md](docs/MEMORY.md) for how to split the
+1,024-token window. The image adapter adds about 0.35 GB. **Smaller GPUs:** the run scripts and Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert
+layers in system RAM. The rows above were measured on an RTX 4070 with the run script; the full table is in
+[docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts). See also [docs/MEMORY.md](docs/MEMORY.md) for how to split the
 model when it does not fit on one GPU.
 
 ## Quick start
