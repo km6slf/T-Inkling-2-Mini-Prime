@@ -142,7 +142,7 @@ jobs:
           $manifest = Invoke-RestMethod "$base/redistrib_12.8.1.json"
           $dest = 'C:\cuda'
           New-Item -ItemType Directory -Force $dest | Out-Null
-          foreach ($c in 'cuda_cudart', 'cuda_nvcc', 'cuda_nvrtc', 'libcublas', 'cuda_cccl', 'cuda_nvtx', 'cuda_profiler_api') {
+          foreach ($c in 'cuda_cudart', 'cuda_nvcc', 'cuda_nvrtc', 'libcublas', 'cuda_cccl', 'cuda_nvtx', 'cuda_profiler_api', 'cuda_nvml_dev') {
             $rel = $manifest.$c.'windows-x86_64'.relative_path
             if (-not $rel) { throw "$c is not in the CUDA manifest" }
             $zip = Join-Path $env:RUNNER_TEMP "$c.zip"
