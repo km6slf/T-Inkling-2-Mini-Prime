@@ -11,8 +11,8 @@ Install [Python](https://www.python.org/downloads/) 3.9 or newer and a current N
 py tinkling.py launch
 ```
 
-It downloads the model and a prebuilt Windows runner (built by GitHub Actions, with the CUDA 12.8 runtime included)
-and starts the server. Its unit tests run on Windows in GitHub Actions, but nobody has run it on a Windows PC with a
+It downloads the model and a prebuilt Windows runner (built by GitHub Actions, with the CUDA 12.8 runtime included;
+it needs NVIDIA driver 570 or newer) and starts the server. This is the easiest route: no compiler or CUDA Toolkit. Its unit tests run on Windows in GitHub Actions, but nobody has run it on a Windows PC with a
 GPU yet. Please report how it goes.
 
 ## Option A: native build
@@ -25,9 +25,24 @@ GPU yet. Please report how it goes.
    - [CMake](https://cmake.org/download/) 3.21+.
 2. Open the **x64 Native Tools Command Prompt for VS 2022** and build:
 
+The fork calls `__builtin_popcountll` in `src/models/inkling2.cpp`, which Microsoft's compiler doesn't have, so the
+build stops there with error C3861. Our release builds work around it with a small header that the compiler includes
+first. After cloning, save these five lines as `msvc-compat.h` in the `tinkling-llama.cpp` folder (for example with
+Notepad):
+
+```c
+#pragma once
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define __builtin_popcountll(x) ((int)__popcnt64((unsigned long long)(x)))
+#endif
+```
+
 ```bat
 git clone --branch inkling-v1.1-93375f4 --depth 1 https://github.com/TernaryNet/llama.cpp tinkling-llama.cpp
 cd tinkling-llama.cpp
+rem create msvc-compat.h here (above), then:
+set "CXXFLAGS=/FI%CD%\msvc-compat.h"
 cmake -S . -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native
 cmake --build build --config Release --target llama-server
 ```
