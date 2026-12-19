@@ -57,7 +57,7 @@ cap, one sample per question.
 | | **T-Inkling 2 Mini Prime v1.1** | **Inkling 2 Mini Prime Q4_K_M** |
 |---|---|---|
 | File size | **8.0 GB** | 17.8 GB |
-| GPUs needed | **one** 16 GB card (or 10 GB with `RAM_EXPERTS=5`) | two cards in our tests (16 + 12 GB) |
+| GPUs needed | **one** 16 GB card (12 GB at 64K; 8 GB with expert layers in RAM) | two cards in our tests (16 + 12 GB) |
 | GPQA Diamond (100) | 84.0 | 84.0 |
 | MMLU-Pro (210) | **81.4** | 80.0 |
 | IFEval (270) | **93.3** | 90.0 |
@@ -130,7 +130,8 @@ results](docs/BENCHMARKS.md#long-context)). The image adapter adds about 0.4 GiB
 Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert layers in system RAM. The rows above were
 measured on an RTX 4070 with the run script; the full table is in
 [docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts). See also [docs/MEMORY.md](docs/MEMORY.md) for how to split
-the model when it does not fit on one GPU.
+the model when it does not fit on one GPU. The run scripts add `--no-op-offload`, which can read prompts as slowly as
+10 tokens/s; for agents on an 8 GB card use the launcher ([details](docs/MEMORY.md#small-gpus-8-gb-at-64k)).
 
 ## Quick start with the launcher
 
@@ -147,14 +148,17 @@ python tinkling.py launch
   measurements, and recommends one. Every question has a flag (`--context 64k --vision on --listen local`), and
   `--yes` takes the defaults.
 - **It places the model** on one GPU if it fits (the newest card that fits), splits it across GPUs only if no single
-  card fits, and as a last resort moves expert layers to system RAM, non-loop layers first.
+  card fits, and as a last resort moves expert layers to system RAM, non-loop layers first. On an 8 GB card it can
+  still run 64K for agents: it keeps prompt reading on the GPU (a few hundred tokens/s) and, if needed, uses a q4_0
+  KV cache (`--kv auto|q8|q4`). See [8 GB cards](docs/MEMORY.md#small-gpus-8-gb-at-64k).
 - **On the first run it downloads** the model (and the image adapter) from Hugging Face and checks their SHA-256. It
   also downloads a prebuilt runner (the fork's `llama-server`) for your system from this repo's
   [releases](https://github.com/km6slf/T-Inkling-2-Mini-Prime/releases), built by GitHub Actions. Already have the
   files? Use `--model`, `--mmproj` and `--server`.
 - **It starts the server** with our tested settings (LoopCD on; n-gram decoding on except CPU-only), opens the chat page
   and prints the API address. It remembers your answers; `--reconfigure` asks again. `--gpu 1` or `CUDA_VISIBLE_DEVICES`
-  picks the GPU, and `--dry-run` prints the command without starting anything.
+  picks the GPU, and `--dry-run` prints the command without starting anything. Extra llama-server flags go after
+  `--`, for example `python tinkling.py launch -- --no-op-offload`.
 
 Then connect an agent harness:
 

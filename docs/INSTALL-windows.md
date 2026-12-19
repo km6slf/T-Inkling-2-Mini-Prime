@@ -15,6 +15,9 @@ It downloads the model and a prebuilt Windows runner (built by GitHub Actions, w
 it needs NVIDIA driver 570 or newer) and starts the server. This is the easiest route: no compiler or CUDA Toolkit. Its unit tests run on Windows in GitHub Actions, but nobody has run it on a Windows PC with a
 GPU yet. Please report how it goes.
 
+On an 8 GB card, `py tinkling.py launch --context 64k` keeps some expert layers in system RAM but still reads prompts
+on the GPU, so agents such as Hermes can use 64K. `--dry-run` shows the plan and command first.
+
 ## Option A: native build
 
 1. Install:
@@ -54,7 +57,9 @@ scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf
 ```
 
    On a GPU with less than 12 GB of VRAM, add `-RamExperts 5` (10 GB cards), 12 (8 GB cards) or 24 (smaller cards); see
-   [MEMORY.md](MEMORY.md#quick-option-ram_experts). n-gram decoding is on by default (`-Spec off` turns it off).
+   [MEMORY.md](MEMORY.md#quick-option-ram_experts). The script then reads prompts slowly (10.6 tokens/s with 18 layers in
+   RAM at 64K), which is too slow for agents. For agents at 64K on an 8 GB card, use the launcher (option 0); see
+   [MEMORY.md](MEMORY.md#small-gpus-8-gb-at-64k). n-gram decoding is on by default (`-Spec off` turns it off).
 
 4. Open http://127.0.0.1:8080.
 
