@@ -160,6 +160,8 @@ class TestHardware(unittest.TestCase):
     def test_detect_hardware_honours_env(self):
         run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, SMI, ""))
         with mock.patch.object(T.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
+                mock.patch.object(T.platform, "system", return_value="Linux"), \
+                mock.patch.object(T.platform, "machine", return_value="x86_64"), \
                 mock.patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "2"}):
             h = T.detect_hardware(None, run)
         self.assertEqual([x.index for x in h.gpus], [2])
@@ -785,20 +787,25 @@ class TestLaunchCli(TmpHome):
             "    def do_GET(self):\n"
             "        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
             "http.server.HTTPServer(('127.0.0.1', port), H).serve_forever()\n")
-        if sys.platform == "win32":
-            server = os.path.join(self.home, "fake.cmd")
-            wr(server, f'@"{sys.executable}" "{fake}" %*\n')
-        else:
-            server = os.path.join(self.home, "fake.sh")
-            wr(server, f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
-            os.chmod(server, 0o755)
+        server = os.path.join(self.home, "llama-server.exe" if sys.platform == "win32" else "llama-server")
+        wr(server, "")
+        os.chmod(server, 0o755)
+        popen = subprocess.Popen
+
+        def start(cmd, *a, **kw):
+            # Run the fake directly: stopping a .cmd wrapper on Windows leaves Python running with server.log open.
+            if isinstance(cmd, list) and cmd[0] == server:
+                cmd = [sys.executable, fake] + cmd[1:]
+            return popen(cmd, *a, **kw)
+
         model = os.path.join(self.home, T.MODEL_FILE)
         wr(model, b"gguf")
         import socket
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        with mock.patch.object(T, "FILES", {T.MODEL_FILE: (4, sha(b"gguf")), T.MMPROJ_FILE: (1, "0" * 64)}):
+        with mock.patch.object(T, "FILES", {T.MODEL_FILE: (4, sha(b"gguf")), T.MMPROJ_FILE: (1, "0" * 64)}), \
+                mock.patch.object(T.subprocess, "Popen", start):
             rc, out = self.run_cli(["launch", "--yes", "--vision", "off", "--model", model, "--server", server,
                                     "--port", str(port), "--no-browser", "--exit-when-ready"])
         self.assertEqual(rc, 0, out)
