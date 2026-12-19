@@ -227,16 +227,97 @@ class TestPlacement(unittest.TestCase):
         self.assertFalse(p.measured)
 
     def test_ram_experts_non_loop_first(self):
-        h = hw([gpu(0, 8.0)])  # an 8-9 GB card
+        h = hw([gpu(0, 8.0)])  # 8 GiB free
         p = T.plan_placement(h, 32768, False)
-        self.assertEqual(p.kind, "ram")
-        self.assertTrue(5 <= p.ram_layers <= 8, p.ram_layers)
-        self.assertLessEqual(p.vram_gib, 9.2 - T.SAFETY_GIB)
+        self.assertEqual((p.kind, p.kv, p.ub), ("ram", "q8", 256))
+        self.assertTrue(9 <= p.ram_layers <= 12, p.ram_layers)
+        self.assertLessEqual(p.vram_gib, 8.0 - T.SAFETY_GIB)
         a = T.server_args(p, 32768, False, "local", 8080, "m.gguf", None, cores=16)
         ot = a[a.index("-ot") + 1]
         self.assertTrue(ot.startswith(r"blk\.(0|"), ot)
-        self.assertIn("--no-op-offload", a)
+        self.assertNotIn("--no-op-offload", a)  # op offload on: prompts are read on the GPU
+        self.assertEqual(a[a.index("-ub") + 1], "256")
+        self.assertEqual(a[a.index("-ctk") + 1], "q8_0")
         self.assertEqual(a[a.index("-t") + 1], "8")
+        self.assertEqual(T.server_env(p, None, {})["GGML_CUDA_DISABLE_GRAPHS"], "1")
+
+    def test_ram_vram_model_matches_measurements(self):
+        # peak MiB after a 55-61K-token prompt at 64K, op offload on, RTX 4070 (18 Dec 2026)
+        for vision, n, kv, ub, mib in ((False, 18, "q8", 256, 7384), (False, 18, "q4", 256, 6752),
+                                       (False, 15, "q4", 256, 7376), (True, 16, "q4", 256, 7502),
+                                       (True, 19, "q4", 256, 7158)):
+            self.assertAlmostEqual(T.vram_ram_gib(65536, vision, n, kv, ub) * 1024, mib, delta=45)
+        # after loading + 280 MiB: 32K q8_0 text 15 layers, 64K q4_0 text -ub 128 17 layers
+        self.assertAlmostEqual(T.vram_ram_gib(32768, False, 15) * 1024, 6556 + 280, delta=20)
+        self.assertAlmostEqual(T.vram_ram_gib(65536, False, 17, "q4", 128) * 1024, 6040 + 280, delta=20)
+        # more than 17 layers saves nothing with op offload
+        self.assertEqual(T.vram_ram_gib(65536, False, 24), T.vram_ram_gib(65536, False, 17))
+        self.assertAlmostEqual(T.kv_saving_gib(32768, "q4"), T.kv_saving_gib(65536, "q4") / 2)
+        self.assertEqual(T.kv_saving_gib(65536, "q8"), 0)
+        self.assertEqual(T.ram_weights_mib(24), sum(T.EXPERT_LAYER_MIB.values()))
+
+    def plan8(self, ctx, vision, free_gib=7.4, kv="auto"):
+        return T.plan_placement(hw([gpu(0, free_gib, total_gib=8188 / 1024)]), ctx, vision, kv=kv)
+
+    def test_8gb_card(self):
+        for free in (7.3, 7.4, 7.6):
+            for vision in (True, False):
+                for ctx in (32768, 65536):
+                    p = self.plan8(ctx, vision, free)
+                    self.assertEqual((p.kind, p.op_offload), ("ram", True), (free, vision, ctx))
+                    self.assertLessEqual(p.vram_gib, free - T.SAFETY_GIB)
+                    self.assertLessEqual(p.ram_layers, T.RAM_OP_MAX_LAYERS)
+                    self.assertIn(p.ub, (256, 128))
+                    self.assertFalse(p.note)
+                    if ctx == 32768:
+                        self.assertEqual((p.kv, p.ub), ("q8", 256))
+        got = [(p.ram_layers, p.kv, p.ub) for p in (self.plan8(32768, True), self.plan8(32768, False),
+                                                    self.plan8(65536, True), self.plan8(65536, False))]
+        self.assertEqual(got, [(16, "q8", 256), (15, "q8", 256), (16, "q4", 128), (17, "q4", 256)])
+        a = T.server_args(self.plan8(65536, True), 65536, True, "local", 8080, "m.gguf", "mm.gguf", cores=16)
+        self.assertEqual((a[a.index("-ctk") + 1], a[a.index("-ctv") + 1], a[a.index("-ub") + 1]),
+                         ("q4_0", "q4_0", "128"))
+        self.assertNotIn("--no-op-offload", a)
+        self.assertIn("q4_0 KV", self.plan8(65536, True).describe())
+        # agents get 64K on an 8 GB card
+        self.assertEqual(T.recommend_context(hw([gpu(0, 7.4, total_gib=8)]), True), 65536)
+        self.assertEqual(T.recommend_context(hw([gpu(0, 7.4, total_gib=8)]), False), 65536)
+
+    def test_kv_flag(self):
+        p = self.plan8(65536, False, kv="q8")
+        self.assertEqual((p.kind, p.kv, p.ub), ("ram", "q8", 128))
+        p = self.plan8(65536, True, kv="q8")  # q8_0 with images does not fit fast: slow --no-op-offload plan
+        self.assertEqual((p.kind, p.kv, p.op_offload), ("ram", "q8", False))
+        self.assertIn("slowly", p.note)
+        self.assertIn("--no-op-offload", T.server_args(p, 65536, True, "local", 8080, "m", "mm", cores=16))
+        p = self.plan8(32768, False, kv="q4")
+        self.assertEqual((p.kind, p.kv), ("ram", "q4"))
+        self.assertLess(p.ram_layers, self.plan8(32768, False).ram_layers)
+        # forcing q4 also applies to a whole-GPU plan, and lowers its estimate
+        p = T.plan_placement(hw([gpu(0, 15.5)]), 65536, True, kv="q4")
+        self.assertEqual((p.kind, p.kv), ("gpu", "q4"))
+        self.assertLess(p.vram_gib, T.vram_full_gib(65536, True))
+
+    def test_6gb_card(self):
+        h = hw([gpu(0, 5.5, total_gib=6)])
+        for vision in (True, False):
+            p = T.plan_placement(h, 32768, vision)  # fast plans need more than 5 GiB: --no-op-offload as before
+            self.assertEqual((p.kind, p.op_offload), ("ram", False))
+            self.assertLessEqual(p.vram_gib, 5.5 - T.SAFETY_GIB)
+            self.assertIn("slowly", p.note)
+            self.assertEqual(T.plan_placement(h, 65536, vision).kind, "cpu")
+            self.assertEqual(T.recommend_context(h, vision), 32768)
+
+    def test_12_and_16gb_unchanged(self):
+        for free, vision, ub in ((11.6, True, 256), (11.6, False, 512), (15.5, True, 512), (15.5, False, 512)):
+            p = T.plan_placement(hw([gpu(0, free)]), 65536, vision)
+            self.assertEqual((p.kind, p.ub, p.kv), ("gpu", ub, "q8"), (free, vision))
+            a = T.server_args(p, 65536, vision, "local", 8080, "m.gguf", "mm.gguf")
+            self.assertEqual(a[a.index("-ctk") + 1], "q8_0")
+            self.assertNotIn("-ot", a)
+        self.assertEqual(T.recommend_context(hw([gpu(0, 11.6)]), True), 32768)
+        self.assertEqual(T.recommend_context(hw([gpu(0, 11.6)]), False), 65536)
+        self.assertEqual(T.recommend_context(hw([gpu(0, 15.5)]), True), 65536)
 
     def test_ram_layers_match_run_script(self):
         p = T.Plan("ram", [gpu(0, 8)], ram_layers=12)
@@ -650,7 +731,24 @@ class TestLaunchCli(TmpHome):
         self.assertIn("-c 65536", out)  # 15.5 GiB free: 64K fits on the GPU
         rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--reconfigure"], answers=[], gpus=[gpu(0, 9)])
         self.assertIn("expert layers in RAM", out)
-        self.assertIn("--no-op-offload", out)
+        self.assertNotIn("--no-op-offload", out)
+        self.assertIn("-c 65536", out)  # 9 GiB free: 64K with experts in RAM, for agents
+        self.assertIn("GGML_CUDA_DISABLE_GRAPHS=1", out)
+
+    def test_dry_run_prints_extra_args_and_kv(self):
+        rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--context", "64k", "--kv", "q8", "--",
+                                "--no-op-offload", "-b", "1024"], answers=[], gpus=[gpu(0, 7.4)])
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.rstrip().endswith("--no-op-offload -b 1024"), out)
+        self.assertIn("-ctk q8_0", out)
+        self.assertEqual(T.load_config()["kv"], "q8")
+
+    def test_free_vram_override_for_testing(self):
+        run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, SMI, ""))
+        with mock.patch.object(T.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
+                mock.patch.dict(os.environ, {"TINKLING_FREE_VRAM_MIB": "7578"}):
+            h = T.detect_hardware("1,2", run)
+        self.assertEqual([g.free_mib for g in h.gpus], [7578, 7578])
 
     def test_spec_auto_off_on_cpu(self):
         rc, out = self.run_cli(["launch", "--dry-run", "--yes", "--context", "8k"], answers=[], gpus=[])

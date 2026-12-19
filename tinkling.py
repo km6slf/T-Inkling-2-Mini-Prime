@@ -63,6 +63,24 @@ MS_NONLOOP_LAYER_IN_RAM = 3.0   # extra ms per token for each non-loop expert la
 MS_LOOP_LAYER_IN_RAM = 6.4      # loop layers run three times per token
 CPU_TOKS_8T = 4.2            # decode tok/s, CPU only, 8 threads, Ryzen 9 9950X with other jobs running (18 Dec 2026)
 SAFETY_GIB = 0.5             # VRAM kept free on each GPU
+# Expert layers in RAM, as the launcher runs them: llama.cpp's op offload on (the experts are copied to the GPU while a
+# prompt is read, so prompts are read at hundreds of tok/s instead of about 10), -ub 256 (128 if needed), CUDA graphs
+# off. Measured on an RTX 4070 with a Ryzen 9 9950X, -t 8 (18 Dec 2026). In seven runs with a 55-61K-token prompt at
+# 64K, peak VRAM was 250-280 MiB above the VRAM after loading, so other points were measured after loading, + 280:
+#   peak MiB = RAM_PEAK_MIB[ctx] - expert weights of the layers in RAM (at most RAM_OP_MAX_LAYERS)
+#              + images (VISION_GIB) - q4_0 saving - -ub 128 saving
+# This was 0-40 MiB above every measured peak, never below. With op offload, moving more than 17 layers saved no VRAM
+# (17, 18, 19, 20, 21 and 24 layers measured the same), so the launcher moves at most 17. 32K was measured with q8_0
+# and -ub 256 only; other contexts are extrapolated.
+EXPERT_LAYER_MIB = {0: 243, 1: 243, 2: 243, 3: 243, 4: 243, 5: 243, 6: 213, 7: 243, 8: 243, 9: 304, 10: 304,
+                    11: 304, 12: 273, 13: 243, 14: 243, 15: 304, 16: 243, 17: 304, 18: 243, 19: 243, 20: 243,
+                    21: 243, 22: 304, 23: 243}          # expert weights of each layer in the GGUF
+RAM_PEAK_MIB = {32768: 10512, 65536: 11684}            # q8_0 KV, text, -ub 256, before subtracting the RAM layers
+RAM_OP_MAX_LAYERS = 17
+RAM_UB_SAVING_MIB = {256: 0, 128: 448}                 # -ub 128: 448 MiB less at 64K (15, 17, 20 layers measured)
+KV_Q4_SAVING_GIB_64K = 632 / 1024   # q4_0 instead of q8_0 KV cache at 64K (measured at 17 and 18 layers); scales
+#                                     with the context
+RAM_PROMPT_TPS = {256: "440-510", 128: "about 270"}   # 55-61K-token prompts, 15-19 layers in RAM, Ryzen 9 9950X
 CONTEXTS = [8192, 32768, 65536, 131072]
 SPEC_ARGS = ["--spec-type", "ngram-mod", "--spec-ngram-mod-n-match", "24", "--spec-ngram-mod-n-min", "48",
              "--spec-ngram-mod-n-max", "64"]
@@ -272,6 +290,12 @@ class Hardware:
 def detect_hardware(gpu_flag=None, run=subprocess.run):
     all_gpus = detect_nvidia(run)
     gpus = select_gpus(all_gpus, os.environ.get("CUDA_VISIBLE_DEVICES"), gpu_flag)
+    # For testing only: plan as if each selected GPU had at most this much free VRAM (MiB), e.g. 7578 to try an
+    # 8 GB card's plan on a bigger card.
+    cap = _num(os.environ.get("TINKLING_FREE_VRAM_MIB"), 0)
+    if cap > 0:
+        for g in gpus:
+            g.free_mib = min(g.free_mib, cap)
     total, avail = detect_ram()
     name, cores = detect_cpu()
     return Hardware(platform.system(), platform.machine().lower(), gpus, total, avail, name, cores)
@@ -290,12 +314,34 @@ def _interp(points, x):
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
 
 
-def vram_full_gib(ctx, vision, ub=512):
+def kv_saving_gib(ctx, kv):
+    return KV_Q4_SAVING_GIB_64K * ctx / 65536 if kv == "q4" else 0.0
+
+
+def vram_full_gib(ctx, vision, ub=512, kv="q8"):
     """Peak VRAM in GiB with the whole model on one GPU and the context full."""
     mib = _interp(PEAK_MIB[512], ctx)
     if ub != 512 and ctx >= min(PEAK_MIB[ub]):
         mib = min(mib, _interp(PEAK_MIB[ub], ctx))
-    return mib / 1024 + (VISION_GIB if vision else 0.0)
+    return mib / 1024 + (VISION_GIB if vision else 0.0) - kv_saving_gib(ctx, kv)
+
+
+def ram_weights_mib(layers):
+    return sum(EXPERT_LAYER_MIB[l] for l in RAM_LAYER_ORDER[:layers])
+
+
+def vram_ram_gib(ctx, vision, layers, kv="q8", ub=256):
+    """Peak VRAM in GiB with `layers` expert layers in system RAM and op offload on (the launcher's fast setting)."""
+    mib = _interp(RAM_PEAK_MIB, ctx) - ram_weights_mib(min(layers, RAM_OP_MAX_LAYERS)) - RAM_UB_SAVING_MIB[ub]
+    return mib / 1024 + (VISION_GIB if vision else 0.0) - kv_saving_gib(ctx, kv)
+
+
+def fewest_ram_layers(ctx, vision, avail_gib, kv="q8", ub=256):
+    """The fewest expert layers in RAM (op offload on) that fit in avail_gib, or None."""
+    for n in range(1, RAM_OP_MAX_LAYERS + 1):
+        if vram_ram_gib(ctx, vision, n, kv, ub) <= avail_gib:
+            return n
+    return None
 
 
 def ram_layers_toks(n):
@@ -307,22 +353,25 @@ def ram_layers_toks(n):
 
 class Plan:
     def __init__(self, kind, gpus=(), ram_layers=0, vram_gib=0.0, ram_gib=0.0, toks=0.0, measured=True,
-                 tensor_split=None, note="", ub=512):
+                 tensor_split=None, note="", ub=512, kv="q8", op_offload=True):
         self.kind, self.gpus, self.ram_layers, self.ub = kind, list(gpus), ram_layers, ub
         self.vram_gib, self.ram_gib, self.toks, self.measured = vram_gib, ram_gib, toks, measured
-        self.tensor_split, self.note = tensor_split, note
+        self.tensor_split, self.note, self.kv, self.op_offload = tensor_split, note, kv, op_offload
 
     def describe(self):
+        kv = ", q4_0 KV cache" if self.kv == "q4" else ""
         if self.kind == "gpu":
             return f"one GPU ({self.gpus[0].name}, #{self.gpus[0].index})" + \
-                (f", batch {self.ub} (slower prompt reading)" if self.ub != 512 else "")
+                (f", batch {self.ub} (slower prompt reading)" if self.ub != 512 else "") + kv
         if self.kind == "split":
-            return "split over " + " + ".join(f"#{g.index}" for g in self.gpus)
+            return "split over " + " + ".join(f"#{g.index}" for g in self.gpus) + kv
         if self.kind == "ram":
-            return f"{self.ram_layers} expert layers in RAM, rest on #{self.gpus[0].index}"
+            return f"{self.ram_layers} expert layers in RAM, rest on #{self.gpus[0].index}" + kv + \
+                (f", batch {self.ub}" if self.ub != 256 and self.op_offload else "") + \
+                ("" if self.op_offload else ", --no-op-offload (slow prompt reading)")
         if self.kind == "metal":
-            return "Apple GPU (unified memory)"
-        return "CPU only"
+            return "Apple GPU (unified memory)" + kv
+        return "CPU only" + kv
 
     def speed(self):
         if self.toks <= 0:
@@ -331,22 +380,23 @@ class Plan:
         return s if self.measured else s + " (not measured)"
 
 
-def plan_placement(hw, ctx, vision, threads=None):
+def plan_placement(hw, ctx, vision, threads=None, kv="auto"):
     """Use the first that fits: one GPU (newest architecture first), a split over GPUs, expert layers in system RAM,
-    then the CPU."""
-    need = vram_full_gib(ctx, vision)
+    then the CPU. kv: 'q8' or 'q4' KV cache, or 'auto' (q8_0, except with many expert layers in RAM)."""
+    kvf = "q4" if kv == "q4" else "q8"  # KV cache for every placement but RAM experts with kv auto
+    need = vram_full_gib(ctx, vision, kv=kvf)
     if hw.backend() == "metal":
         budget = hw.ram_total / GIB * 0.65
-        p = Plan("metal", vram_gib=need, ram_gib=need, toks=0, measured=False)
+        p = Plan("metal", vram_gib=need, ram_gib=need, toks=0, measured=False, kv=kvf)
         if need > budget:
             p.note = f"needs about {need:.1f} GiB of the {budget:.1f} GiB macOS lets the GPU use"
         return p
     gpus = sorted(hw.gpus, key=lambda g: (-g.cc, -g.free_mib, g.index))  # newest architecture first
     for ub in UBATCHES:  # a smaller micro-batch shrinks the compute buffer at long context
-        n = vram_full_gib(ctx, vision, ub)
+        n = vram_full_gib(ctx, vision, ub, kvf)
         for g in gpus:
             if g.free_gib - SAFETY_GIB >= n:
-                return Plan("gpu", [g], vram_gib=n, ram_gib=1.0, toks=GPU_TOKS, ub=ub)
+                return Plan("gpu", [g], vram_gib=n, ram_gib=1.0, toks=GPU_TOKS, ub=ub, kv=kvf)
     if len(gpus) > 1:
         by_free = sorted(gpus, key=lambda g: -g.free_mib)
         chosen = []
@@ -359,34 +409,52 @@ def plan_placement(hw, ctx, vision, threads=None):
                 chosen_sorted = sorted(chosen, key=lambda x: x.index)
                 ts = [ts[chosen.index(x)] for x in chosen_sorted]
                 return Plan("split", chosen_sorted, vram_gib=need + 0.4 * (len(chosen) - 1), ram_gib=1.0,
-                            toks=GPU_TOKS * 0.85, measured=False, tensor_split=ts)
+                            toks=GPU_TOKS * 0.85, measured=False, tensor_split=ts, kv=kvf)
     if gpus:
         g = max(gpus, key=lambda x: (x.free_mib, x.cc))
         avail = g.free_gib - SAFETY_GIB
+        # Fast (op offload on), in this order: q8_0 KV at -ub 256, q4_0 KV at -ub 256, then the same at -ub 128; the
+        # fewest layers in RAM that fit. --kv q8 or q4 keeps to that type.
+        kvs = ["q8", "q4"] if kv == "auto" else [kvf]
+        for ub, k in [(ub, k) for ub in (256, 128) for k in kvs]:
+            n = fewest_ram_layers(ctx, vision, avail, k, ub)
+            if n is not None:
+                ram = n * EXPERT_LAYER_GIB + 1.0
+                p = Plan("ram", [g], ram_layers=n, vram_gib=vram_ram_gib(ctx, vision, n, k, ub), ram_gib=ram,
+                         toks=ram_layers_toks(n), ub=ub, kv=k)
+                if hw.ram_avail and ram * GIB > hw.ram_avail:
+                    p.note = "not enough free system RAM"
+                return p
+        # Slow: --no-op-offload uses less VRAM (each layer saves its weights) but reads prompts at about 10 tok/s.
         n = 0
         while n < 24 and need - n * EXPERT_LAYER_GIB > avail:
             n += 1
         if need - n * EXPERT_LAYER_GIB <= avail:
             ram = n * EXPERT_LAYER_GIB + 1.0
             p = Plan("ram", [g], ram_layers=n, vram_gib=need - n * EXPERT_LAYER_GIB, ram_gib=ram,
-                     toks=ram_layers_toks(n))
+                     toks=ram_layers_toks(n), kv=kvf, op_offload=False)
+            p.note = "prompts are read slowly here (about 10 tok/s); a smaller context or --vision off may avoid that"
             if hw.ram_avail and ram * GIB > hw.ram_avail:
                 p.note = "not enough free system RAM"
             return p
     t = threads or default_threads(hw.cores)
     # CPU only: the same weights and buffers, in system RAM. Speed was measured with 8 threads.
-    p = Plan("cpu", vram_gib=0.0, ram_gib=need, toks=CPU_TOKS_8T * min(t, 8) / 8, measured=t >= 8)
+    p = Plan("cpu", vram_gib=0.0, ram_gib=need, toks=CPU_TOKS_8T * min(t, 8) / 8, measured=t >= 8, kv=kvf)
     if hw.ram_avail and p.ram_gib * GIB > hw.ram_avail:
         p.note = "not enough free system RAM"
     return p
 
 
-def recommend_context(hw, vision):
-    """64K if it runs at full speed, else 32K, else 8K; a smaller batch or a split only if nothing else fits."""
-    plans = {c: plan_placement(hw, c, vision) for c in CONTEXTS}
-    for ok in (lambda p: p.kind in ("gpu", "metal") and p.ub == 512, lambda p: p.kind == "gpu",
-               lambda p: p.kind == "split"):
-        for c in (65536, 32768, 8192):
+def recommend_context(hw, vision, kv="auto"):
+    """64K if it runs at full speed, else 32K, else 8K; a smaller batch or a split only if nothing else fits. With
+    expert layers in RAM, 64K (what agents need) if it fits, else 32K: reading prompts is fast either way, and 64K
+    costs only a few more layers in RAM or a q4_0 KV cache."""
+    plans = {c: plan_placement(hw, c, vision, kv=kv) for c in CONTEXTS}
+    for ok, ctxs in ((lambda p: p.kind in ("gpu", "metal") and p.ub == 512, (65536, 32768, 8192)),
+                     (lambda p: p.kind == "gpu", (65536, 32768, 8192)),
+                     (lambda p: p.kind == "split", (65536, 32768, 8192)),
+                     (lambda p: p.kind == "ram", (AGENT_MIN_CTX, 32768))):
+        for c in ctxs:
             if ok(plans[c]) and not plans[c].note:
                 return c
     return 32768
@@ -395,7 +463,8 @@ def recommend_context(hw, vision):
 # ------------------------------------------------------------------------------------------------ server command
 
 def server_args(plan, ctx, vision, listen, port, model, mmproj, api_key=None, threads=None, spec=True, cores=None):
-    a = ["-m", model, "-fa", "on", "-c", str(ctx), "-np", "1", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja",
+    kv = "q4_0" if getattr(plan, "kv", "q8") == "q4" else "q8_0"
+    a = ["-m", model, "-fa", "on", "-c", str(ctx), "-np", "1", "-ctk", kv, "-ctv", kv, "--jinja",
          "--temp", "0.6", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0", "--alias", MODEL_ALIAS,
          "--host", "0.0.0.0" if listen == "network" else "127.0.0.1", "--port", str(port)]
     if plan.kind == "cpu":
@@ -408,8 +477,11 @@ def server_args(plan, ctx, vision, listen, port, model, mmproj, api_key=None, th
         a += ["-ts", ",".join(str(x) for x in plan.tensor_split)]
     if plan.kind == "ram" and plan.ram_layers > 0:
         layers = "|".join(str(l) for l in RAM_LAYER_ORDER[:plan.ram_layers])
-        a += ["-ot", rf"blk\.({layers})\.ffn_.*_exps\.weight=CPU", "--no-op-offload",
-              "-t", str(threads or default_threads(cores or os.cpu_count() or 1))]
+        # op offload stays on: the experts are copied to the GPU while a prompt is read (hundreds of tok/s instead of
+        # ~10 with --no-op-offload). The planner uses --no-op-offload only when nothing else fits.
+        a += ["-ot", rf"blk\.({layers})\.ffn_.*_exps\.weight=CPU"] + \
+            ([] if getattr(plan, "op_offload", True) else ["--no-op-offload"]) + \
+            ["-t", str(threads or default_threads(cores or os.cpu_count() or 1))]
     if vision and mmproj:
         a += ["--mmproj", mmproj]
     if spec:
@@ -426,10 +498,11 @@ def server_env(plan, runner_dir=None, base=None):
         env["CUDA_VISIBLE_DEVICES"] = ",".join(g.uuid or str(g.index) for g in plan.gpus)
     elif plan.kind == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
-    if plan.kind == "gpu" and plan.ub != 512:
+    if plan.kind in ("gpu", "ram") and plan.ub != 512:
         # A tight fit (a smaller micro-batch was needed): CUDA graphs keep extra buffers, and on a 12 GB card at 64K
         # long agent runs still ran out of memory with -ub 256 alone. Without graphs they ran (local-browser-agent,
-        # RTX 4070, 18 Dec 2026). A value the user set is kept.
+        # RTX 4070, 18 Dec 2026). Expert layers in RAM use -ub 256 or 128 and were measured without graphs. A value
+        # the user set is kept.
         env.setdefault("GGML_CUDA_DISABLE_GRAPHS", "1")
     if runner_dir:
         var = {"linux": "LD_LIBRARY_PATH", "darwin": "DYLD_LIBRARY_PATH"}.get(sys.platform, "PATH")
@@ -716,10 +789,10 @@ def fmt_ctx(c):
     return f"{c // 1024}K"
 
 
-def context_table(hw, vision):
+def context_table(hw, vision, kv="auto"):
     rows = []
     for c in CONTEXTS:
-        p = plan_placement(hw, c, vision)
+        p = plan_placement(hw, c, vision, kv=kv)
         vram = f"{p.vram_gib:4.1f} GiB" if p.kind not in ("cpu",) else "   -    "
         rows.append((c, f"{fmt_ctx(c):>4}  VRAM {vram}  RAM {p.ram_gib:4.1f} GiB  {p.speed():<26} {p.describe()}"
                         + (f"  [{p.note}]" if p.note else "")))
@@ -777,6 +850,7 @@ def cmd_launch(args):
     if not (first or args.reconfigure):
         log("Using your saved choices (launch --reconfigure to change them).")
 
+    kv_choice = args.kv or cfg.get("kv", "auto")
     # 1. context
     vision_guess = args.vision != "off" and cfg.get("vision", True)
     if args.context:
@@ -784,8 +858,8 @@ def cmd_launch(args):
     elif cfg.get("context") and not args.reconfigure:
         ctx = cfg["context"]
     else:
-        rows = context_table(hw, vision_guess)
-        rec = recommend_context(hw, vision_guess)
+        rows = context_table(hw, vision_guess, kv_choice)
+        rec = recommend_context(hw, vision_guess, kv_choice)
         if not asking:
             ctx = cfg.get("context", rec)
         else:
@@ -819,7 +893,7 @@ def cmd_launch(args):
     spec_choice = args.spec or cfg.get("spec", "auto")
 
     threads = args.threads or cfg.get("threads")
-    plan = plan_placement(hw, ctx, vision, threads)
+    plan = plan_placement(hw, ctx, vision, threads, kv_choice)
     # n-gram decoding: on by default, but off on the CPU only, where it measured about 10% slower
     spec = spec_choice == "ngram" or (spec_choice == "auto" and plan.kind != "cpu")
     log("")
@@ -830,11 +904,16 @@ def cmd_launch(args):
         warn(plan.note)
     if plan.kind == "ram":
         log("The model does not fit on one GPU at this context, so some expert layers run from system RAM. "
-            "A smaller context may fit fully.")
+            "A smaller context may fit fully."
+            + (f" Prompts are read on the GPU: {RAM_PROMPT_TPS.get(plan.ub, 'a few hundred')} tok/s for a 55-61K-token "
+               "prompt in our tests (RTX 4070, Ryzen 9 9950X)." if plan.op_offload else ""))
+        if plan.kv == "q4" and kv_choice == "auto":
+            log("A q4_0 KV cache keeps more layers on the GPU (--kv q8 for q8_0).")
     if ctx < AGENT_MIN_CTX:
         log(f"Note: agent harnesses need 64K context; you chose {fmt_ctx(ctx)}.")
 
-    cfg.update({"context": ctx, "vision": vision, "listen": listen, "port": port, "spec": spec_choice})
+    cfg.update({"context": ctx, "vision": vision, "listen": listen, "port": port, "spec": spec_choice,
+                "kv": kv_choice})
     if api_key:
         cfg["api_key"] = api_key
     if args.gpu is not None:
@@ -859,7 +938,7 @@ def cmd_launch(args):
         env = server_env(plan, None, {})
         envs = " ".join(f"{k}={v}" for k, v in sorted(env.items()))
         log("\nCommand (dry run, nothing started):")
-        log((envs + " " if envs else "") + " ".join(_q(x) for x in [server] + a))
+        log((envs + " " if envs else "") + " ".join(_q(x) for x in [server] + a + args.extra))
         save_config(cfg)
         return 0
 
@@ -870,7 +949,7 @@ def cmd_launch(args):
         raise LauncherError(f"port {port} is in use; pick another with --port")
     a = server_args(plan, ctx, vision, listen, port, model, mmproj, api_key, threads, spec, hw.cores)
     env = server_env(plan, runner_dir)
-    log("Starting: " + " ".join(_q(x) for x in [server] + a))
+    log("Starting: " + " ".join(_q(x) for x in [server] + a + args.extra))
     logf = open(os.path.join(data_dir(), "server.log"), "w", encoding="utf-8")
     proc = subprocess.Popen([server] + a + args.extra, env=env, stdout=logf, stderr=subprocess.STDOUT)
     state = {"pid": proc.pid, "port": port, "context": ctx, "vision": vision, "listen": listen}
@@ -1312,6 +1391,8 @@ def build_parser():
                                                 "at most 16)")
     lp.add_argument("--spec", choices=["auto", "ngram", "off"],
                     help="n-gram speculative decoding, same output (auto: on, except when running on the CPU only)")
+    lp.add_argument("--kv", choices=["auto", "q8", "q4"],
+                    help="KV cache type (auto: q8_0, or q4_0 when many expert layers would have to go to system RAM)")
     lp.add_argument("--reconfigure", action="store_true", help="ask the questions again")
     lp.add_argument("--yes", "-y", action="store_true", help="no questions: use saved choices or defaults")
     lp.add_argument("--no-browser", action="store_true", help="don't open the chat page")
