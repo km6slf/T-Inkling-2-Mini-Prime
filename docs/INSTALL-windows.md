@@ -56,10 +56,9 @@ cmake --build build --config Release --target llama-server
 scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf
 ```
 
-   On a GPU with less than 12 GB of VRAM, add `-RamExperts 5` (10 GB cards), 12 (8 GB cards) or 24 (smaller cards); see
-   [MEMORY.md](MEMORY.md#quick-option-ram_experts). The script then reads prompts slowly (10.6 tokens/s with 18 layers in
-   RAM at 64K), which is too slow for agents. For agents at 64K on an 8 GB card, use the launcher (option 0); see
-   [MEMORY.md](MEMORY.md#small-gpus-8-gb-at-64k). n-gram decoding is on by default (`-Spec off` turns it off).
+   On a GPU with less than 12 GB of VRAM, add `-RamExperts 5` (10 GB cards), 17 (8 GB cards; for 64K also
+   `-Context 65536 -Kv q4_0`) or 24 (smaller cards); see [MEMORY.md](MEMORY.md#quick-option-ram_experts). Up to 17
+   layers the script still reads prompts on the GPU, at hundreds of tokens/s; at 24 it reads them at about 10 tokens/s. n-gram decoding is on by default (`-Spec off` turns it off).
 
 4. Open http://127.0.0.1:8080.
 

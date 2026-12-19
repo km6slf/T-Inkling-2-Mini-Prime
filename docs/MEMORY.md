@@ -46,27 +46,33 @@ does not fit.
 ## Quick option: `RAM_EXPERTS`
 
 The run scripts and the Docker image take one setting for this: the number of expert layers (0-24) to keep in system
-RAM. They choose the layers for you (non-loop layers first), add `--no-op-offload` (lowest VRAM, but prompts are read
-slowly; see "Op offload" below) and set a sensible CPU thread count. For agents at 64K on an 8 GB card, use the
-launcher instead (see [Small GPUs](#small-gpus-8-gb-at-64k)).
+RAM. They choose the layers for you (non-loop layers first) and set a sensible CPU thread count. Up to 17 layers they
+also keep prompt reading on the GPU (`-ub 256`, CUDA graphs off), so prompts are read at hundreds of tokens/s; above 17
+they add `--no-op-offload` (least VRAM, but prompts are read at about 10 tokens/s; see "Op offload" below).
+`PROMPTS=gpu|cpu` (Windows `-Prompts gpu|cpu`) overrides that, and `KV=q4_0` (Windows `-Kv q4_0`) halves the KV cache.
 
 ```bash
 RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf 32768                    # Linux
+RAM_EXPERTS=17 KV=q4_0 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf 65536            # 8 GB card, 64K for agents
 docker run ... -e RAM_EXPERTS=5 ...                                                      # Docker
 scripts\run-windows.ps1 -Model C:\models\T-Inkling-2-Mini-Prime.gguf -RamExperts 5       # Windows
 ```
 
-| `RAM_EXPERTS` | Run script and Docker | VRAM at 32K | Decode |
-|---|---|---|---|
-| 0 (default) | everything on the GPU | 9.4 GiB | 81 tok/s |
-| 5 | layers 0-4 | 8.2 GiB | 38 tok/s |
-| 12 | all non-loop layers (0-5, 18-23) | 6.5 GiB | 20 tok/s |
-| 24 | all experts | 3.4 GiB | 8 tok/s |
+| `RAM_EXPERTS` | Layers in RAM | Context | Peak VRAM | Reading a long prompt | Decode |
+|---|---|---|---|---|---|
+| 0 (default) | none | 32K | 9.4 GiB (text only) | about 1,000 tok/s or more | 81 tok/s |
+| 5 | 0-4 | 32K | 8.1 GiB | 981 tok/s | 38 tok/s |
+| 12 | all non-loop layers (0-5, 18-23) | 32K | 7.6 GiB | 626 tok/s | 16 tok/s |
+| 17 | non-loop layers + 6-10 | 32K | 6.4 GiB | 494 tok/s | 10 tok/s |
+| 17, `KV=q4_0` | the same | 64K | 7.3 GiB | 462 tok/s | 10 tok/s |
+| 24 (`PROMPTS=cpu` by default) | all experts | 32K | 3.4 GiB (text only) | about 10 tok/s | 8 tok/s |
 
-Measured with v1.1 on an RTX 4070 12 GB and a Ryzen 9 9950X, with n-gram decoding on, the run script's defaults and no
-image adapter. Other programs were using the CPU at the time, so an idle machine may be a little faster. Each layer
-moved saves about 0.25 GiB of VRAM and adds about 3 ms per token. With `--no-op-offload`, reading the prompt (prefill)
-is also much slower: about 10-80 tokens/s instead of hundreds.
+Measured with v1.1 and the updated run script (18 Dec 2026) on an RTX 4070 12 GB and a Ryzen 9 9950X, `THREADS=8`,
+n-gram decoding on, the image adapter loaded (about 0.4 GiB less without it). "Peak" is after reading a prompt that
+fills about 90% of the context (29K or 61K tokens); every run found all three facts hidden in it. The 0 and 24 rows
+are earlier measurements without the image adapter. Other programs were using the CPU at the time, so an idle machine
+may be a little faster. Beyond 17 layers, keeping prompt reading on the GPU saves no more VRAM, which is why the
+scripts switch to `--no-op-offload` there.
 
 **Rough guide:**
 
@@ -74,10 +80,11 @@ is also much slower: about 10-80 tokens/s instead of hundreds.
 |---|---|
 | 12 GB or more | 0 |
 | 10 GB | 5 |
-| 8 GB | 12 |
-| 6 GB or less | 24 |
+| 8 GB | 17 (32K; for 64K add `KV=q4_0`) |
+| 6 GB or less | 24 (prompts are read slowly) |
 
-Add about 0.35 GB if you also load the image adapter, and about 30 MB per extra 1K tokens of context.
+The figures include the image adapter; without it (`MMPROJ=none` in Docker, or no adapter file next to the model) you
+save about 0.4 GiB.
 
 **CPU threads matter.** With experts in RAM, llama.cpp by default uses every core. If anything else is using the CPU,
 that can make it 5-10 times slower: in one of our tests it dropped from 36 to 6 tok/s. The scripts therefore use half
@@ -113,8 +120,8 @@ Each expert layer moved to RAM costs about 3 ms per token on a Ryzen 9 9950X. If
 **Op offload: fast prompts or less VRAM.** With experts in RAM, llama.cpp by default copies them to the GPU while it
 reads a prompt ("op offload"). That costs VRAM but reads prompts on the GPU. `--no-op-offload` turns it off: it uses
 less VRAM, but the prompt is then read on the CPU, at about 10 tokens/s. An agent's 60K-token prompt would take over
-an hour and a half. The run scripts and Docker image add `--no-op-offload`; the launcher does not, unless nothing
-else fits.
+an hour and a half. The launcher, the run scripts and the Docker image keep op offload on (with `-ub 256` and CUDA
+graphs off) up to 17 layers in RAM. Above that they use `--no-op-offload`, because op offload then saves no more VRAM.
 
 ## Small GPUs (8 GB) at 64K
 

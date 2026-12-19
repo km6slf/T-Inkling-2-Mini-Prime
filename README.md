@@ -93,16 +93,19 @@ The full method, every run and the speeds are in [docs/BENCHMARKS.md](docs/BENCH
 ## Speed and memory
 
 Measured with one request at a time, q8_0 KV cache and LoopCD on. The first three rows use v1.0 with `-ub 128` and no
-speculative decoding. The `RAM_EXPERTS` rows use v1.1 with the run script's defaults and n-gram on, on an RTX 4070.
+speculative decoding. The `RAM_EXPERTS` rows use v1.1 with the run script's defaults and n-gram on, on an RTX 4070 with
+a Ryzen 9 9950X; prompt speeds are for a prompt that fills about 90% of the context.
 
 | Setup | VRAM | Decode |
 |---|---|---|
 | Whole model on GPU, 8K context | 7.9 GB | ~89 tok/s |
 | Whole model on GPU, 32K context | 8.7 GB | 89 tok/s (RTX 5060 Ti 16 GB); 89-92 tok/s (RTX 4070 12 GB) |
 | Whole model on GPU, 64K context | 9.6 GB | ~89 tok/s |
-| 5 expert layers in system RAM (`RAM_EXPERTS=5`), 32K | 8.2 GiB | 38 tok/s |
-| 12 non-loop expert layers in RAM (`RAM_EXPERTS=12`), 32K | 6.5 GiB (+3 GB RAM) | 20 tok/s |
-| All experts in system RAM (`RAM_EXPERTS=24`), 32K | 3.4 GiB (+6.5 GB RAM) | 8 tok/s |
+| 5 expert layers in system RAM (`RAM_EXPERTS=5`), 32K, images on | 8.1 GiB | 38 tok/s; prompts read at 980 tok/s |
+| 12 expert layers in RAM (`RAM_EXPERTS=12`), 32K, images on | 7.6 GiB (+3 GB RAM) | 16 tok/s; prompts 630 tok/s |
+| 17 expert layers in RAM (`RAM_EXPERTS=17`), 32K, images on | 6.4 GiB (+4.5 GB RAM) | 10 tok/s; prompts 490 tok/s |
+| 17 expert layers in RAM, 64K, `KV=q4_0`, images on (8 GB cards, agents) | 7.3 GiB (+4.5 GB RAM) | 10 tok/s; prompts 460 tok/s |
+| All experts in system RAM (`RAM_EXPERTS=24`), 32K | 3.4 GiB (+6.5 GB RAM) | 8 tok/s; prompts about 10 tok/s |
 | Whole model on GPU, 128K context, full (v1.1, launcher settings) | 14.9 GiB peak | 54 tok/s with 120K tokens in context |
 | CPU only, 8 threads, 8K context (v1.1) | none | 4.2 tok/s on a busy Ryzen 9 9950X |
 
@@ -127,11 +130,12 @@ Context is cheap: only 4 of the 24 layers keep the full context; the rest use a 
 batch size each extra 1K tokens adds about 50 MB of VRAM (KV cache and compute buffer). The full 128K context works: in
 our test the model found three facts hidden in a 120K-token prompt, which it read in about 2 minutes ([long-context
 results](docs/BENCHMARKS.md#long-context)). The image adapter adds about 0.4 GiB. **Smaller GPUs:** the run scripts and
-Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert layers in system RAM. The rows above were
-measured on an RTX 4070 with the run script; the full table is in
-[docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts). See also [docs/MEMORY.md](docs/MEMORY.md) for how to split
-the model when it does not fit on one GPU. The run scripts add `--no-op-offload`, which can read prompts as slowly as
-10 tokens/s; for agents on an 8 GB card use the launcher ([details](docs/MEMORY.md#small-gpus-8-gb-at-64k)).
+Docker image take `RAM_EXPERTS=N` (Windows: `-RamExperts N`) to keep N expert layers in system RAM: 5 for a 10 GB
+card, 17 for an 8 GB card (with `KV=q4_0` for the 64K that agent apps need). Up to 17 layers they still read prompts
+on the GPU; with more, or with `PROMPTS=cpu`, prompts are read at about 10 tokens/s, far too slow for agents. The
+launcher picks all of this for you. Full table: [docs/MEMORY.md](docs/MEMORY.md#quick-option-ram_experts); how to
+split the model across GPUs: [docs/MEMORY.md](docs/MEMORY.md); 8 GB cards at 64K:
+[details](docs/MEMORY.md#small-gpus-8-gb-at-64k).
 
 ## Quick start with the launcher
 

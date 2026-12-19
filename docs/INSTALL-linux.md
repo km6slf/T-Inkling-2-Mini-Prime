@@ -66,7 +66,7 @@ Then open http://127.0.0.1:8080.
 - **Several GPUs:** select one with `CUDA_VISIBLE_DEVICES=0`. Only split if the model does not fit on one card
   (see [MEMORY.md](MEMORY.md)).
 - **Less than 12 GB of VRAM:** run `RAM_EXPERTS=5 scripts/run-linux.sh T-Inkling-2-Mini-Prime.gguf` (10 GB cards), or
-  use 12 for 8 GB cards and 24 for smaller ones. See [MEMORY.md](MEMORY.md#quick-option-ram_experts) for the table.
+  use 17 for 8 GB cards (add `KV=q4_0` for 64K) and 24 for smaller ones. See [MEMORY.md](MEMORY.md#quick-option-ram_experts) for the table.
 - **CPU only:** build without `-DGGML_CUDA=ON` and use `-ngl 0 -t 8` (or your core count). We measured 4.2 tok/s
   with 8 threads on a Ryzen 9 9950X that was busy with other jobs, and prompt reading is slow. Leave out the
   `--spec-type ...` line: n-gram decoding was about 10% slower on the CPU.

@@ -41,6 +41,8 @@ Set these as environment variables (`-e NAME=value`):
 | `SLOTS` | 1 | parallel requests (context is shared between them). With 4+ slots at temperature 0.6, n-gram decoding gives no gain ([BENCHMARKS](BENCHMARKS.md#n-gram-decoding-with-4-and-8-requests-at-once)) |
 | `LOOPCD` | on | `off` to disable LoopCD (faster, lower scores) |
 | `RAM_EXPERTS` | 0 | expert layers (0-24) to keep in system RAM for GPUs with less VRAM; see [MEMORY.md](MEMORY.md#quick-option-ram_experts) |
+| `PROMPTS` | `gpu` up to 17 layers, else `cpu` | with `RAM_EXPERTS`: read prompts on the GPU (fast) or the CPU (less VRAM) |
+| `KV` | `q8_0` | KV cache type; `q4_0` halves it (for 64K on 8 GB cards) |
 | `THREADS` | half the cores, at most 16 | CPU threads, used when `RAM_EXPERTS` is above 0 |
 | `SPEC` | ngram | n-gram speculative decoding: same output, faster on repetitive text (code edits, JSON, tool calls). `off` to disable |
 | `MODEL` | /models/T-Inkling-2-Mini-Prime.gguf | model path inside the container |
@@ -50,9 +52,10 @@ Set these as environment variables (`-e NAME=value`):
 
 Any arguments after the image name are also passed to llama-server.
 
-If the model doesn't fit in VRAM, set `RAM_EXPERTS` (for example `-e RAM_EXPERTS=5` for a 10 GB card, or 12 for an 8 GB card). For a
-custom split, put `-ot ... --no-op-offload -t N` in `EXTRA_ARGS` (see [MEMORY.md](MEMORY.md)). Without
-`--no-op-offload`, llama.cpp stages weights back onto the GPU while it reads your prompt.
+If the model doesn't fit in VRAM, set `RAM_EXPERTS` (for example `-e RAM_EXPERTS=5` for a 10 GB card, or 17 for an 8 GB
+card; for 64K on 8 GB add `-e KV=q4_0 -e CTX=65536`). Up to 17 layers, prompts are still read on the GPU, at hundreds
+of tokens/s; `-e PROMPTS=cpu` trades that for less VRAM (prompts at about 10 tokens/s). See
+[MEMORY.md](MEMORY.md#quick-option-ram_experts).
 
 **Tested (16 Dec 2026):** the image builds from scratch in about 50 minutes for all six GPU architectures, at 6.4 GB.
 It serves the model, image adapter and alias correctly, both with the weights in system RAM and fully on one GPU.
