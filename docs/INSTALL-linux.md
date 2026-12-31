@@ -35,8 +35,8 @@ Download both files from [Hugging Face](https://huggingface.co/km6slf/T-Inkling-
 
 ```bash
 pip install -U huggingface_hub
-hf download km6slf/T-Inkling-2-Mini-Prime --local-dir models
-cd models && sha256sum -c SHA256SUMS
+hf download km6slf/T-Inkling-2-Mini-Prime --exclude "*B60*" --local-dir models      # skips the Intel version
+cd models && sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 The files are:

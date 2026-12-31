@@ -185,7 +185,7 @@ have not been tried on real hardware.
 The model needs **TernaryNet's llama.cpp fork**
 ([TernaryNet/llama.cpp](https://github.com/TernaryNet/llama.cpp), tag `inkling-v1.1-93375f4`). Stock llama.cpp,
 Ollama and LM Studio cannot load its ternary weight types. The fork has kernels for NVIDIA (CUDA), Apple (Metal) and
-CPU. It has none for Vulkan or Intel GPUs.
+CPU. It has none for Vulkan or Intel GPUs; for an Intel Arc Pro B60, use [our Intel version](docs/INTEL-B60.md) instead.
 
 - **Linux:** [docs/INSTALL-linux.md](docs/INSTALL-linux.md)
 - **Windows:** [docs/INSTALL-windows.md](docs/INSTALL-windows.md) (native build, or WSL2 + Docker)
@@ -208,6 +208,40 @@ Then open `http://127.0.0.1:8080` for the chat page. Other apps can use the Open
 - **LoopCD is on by default** in the release GGUF. To turn it off, which is faster but scores lower, add
   `--override-kv inkling2_loop.loopcd.mode=str:off`.
 - **For hard reasoning, allow long answers.** Use a 64K context (`-c 65536`) and a large `max_tokens`.
+
+## Running on an Intel Arc Pro B60
+
+There is a separate version for the Intel Arc Pro B60 (24 GB), using Vulkan. It has its own model file,
+`T-Inkling-2-Mini-Prime-v1.1-B60.gguf` (15.27 GB), with exactly the same weights in a format Vulkan can run, and LoopCD on by default like the main release. It writes
+about 36 tokens/s and needs about 18 GB of graphics memory for a 64K context with images.
+
+Install the build tools (Ubuntu 26.04), then build our branch of the fork:
+
+```bash
+sudo apt-get install -y git ca-certificates curl cmake ninja-build g++ glslc libvulkan-dev spirv-headers \
+  mesa-vulkan-drivers vulkan-tools
+git clone --depth 1 --branch inkling-v1.1-b60 https://github.com/km6slf/llama.cpp
+cd llama.cpp
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF
+cmake --build build --target llama-server
+```
+
+Download the model and image adapter, then start the server:
+
+```bash
+mkdir -p models
+B=https://huggingface.co/km6slf/T-Inkling-2-Mini-Prime/resolve/main
+curl -L -C - -o models/T-Inkling-2-Mini-Prime-v1.1-B60.gguf $B/T-Inkling-2-Mini-Prime-v1.1-B60.gguf
+curl -L -C - -o models/mmproj-Inkling-2-Mini-Q8_0.gguf $B/mmproj-Inkling-2-Mini-Q8_0.gguf
+build/bin/llama-server -m models/T-Inkling-2-Mini-Prime-v1.1-B60.gguf \
+  --mmproj models/mmproj-Inkling-2-Mini-Q8_0.gguf \
+  --device Vulkan0 -ngl 99 -fa on -c 65536 -ub 256 -np 1 --jinja \
+  --temp 0.6 --top-p 1.0 --top-k 0 --min-p 0.0 --alias t-inkling-2-mini-prime --port 8080
+```
+
+Then open `http://127.0.0.1:8080`. Don't use a q8_0 cache on this card: it is much slower. The benchmark scores
+on this page were measured on NVIDIA cards, not on the B60. Checks, speeds and limits:
+[docs/INTEL-B60.md](docs/INTEL-B60.md).
 
 ## Launching harnesses
 
